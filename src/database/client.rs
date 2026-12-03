@@ -42,20 +42,20 @@ pub(crate) enum ConnectionDetails {
 }
 
 #[derive(Clone)]
-pub enum DatabaseConnection {
+pub enum DatabaseClient {
     PostgreSql(PostgresDriver),
 }
 
-impl DatabaseConnection {
+impl DatabaseClient {
     pub async fn close(&self) {
         match self {
-            DatabaseConnection::PostgreSql(database) => database.close().await,
+            DatabaseClient::PostgreSql(database) => database.close().await,
         }
     }
 
     pub async fn list_schemas(&self) -> Result<Vec<DatabaseSchema>, DatabaseError> {
         match self {
-            DatabaseConnection::PostgreSql(database) => database
+            DatabaseClient::PostgreSql(database) => database
                 .list_schemas()
                 .await
                 .map_err(DatabaseError::ListSchemas),
@@ -64,19 +64,36 @@ impl DatabaseConnection {
 
     pub async fn execute_query(&self, query: String) -> Result<QueryOutput, DatabaseError> {
         match self {
-            DatabaseConnection::PostgreSql(database) => database
+            DatabaseClient::PostgreSql(database) => database
                 .execute_query(query)
                 .await
                 .map_err(DatabaseError::ExecuteQuery),
         }
     }
 
+    // pub async fn execute_query_output_changes(
+    //     &self,
+    //     query_output: QueryOutput,
+    // ) -> Result<QueryOutput, DatabaseError> {
+    //     let changed_rows = query_output
+    //         .rows
+    //         .iter()
+    //         .filter(|v| v.iter().any(|cell| cell.has_new_value()));
+    //     if changed_rows.count() == 0 {
+    //         return Ok(query_output);
+    //     };
+    //     let database = match self {
+    //         DatabaseClient::PostgreSql(database) => database,
+    //     };
+    //     // Ok()
+    // }
+
     pub async fn list_tables(
         &self,
         schema_name: &str,
     ) -> Result<Vec<DatabaseTable>, DatabaseError> {
         match self {
-            DatabaseConnection::PostgreSql(database) => database
+            DatabaseClient::PostgreSql(database) => database
                 .list_tables(schema_name)
                 .await
                 .map_err(|source| DatabaseError::ListTables {
@@ -93,7 +110,7 @@ impl DatabaseConnection {
             DatabaseBackend::PostgreSql => {
                 PostgresDriver::new(ConnectionDetails::Parameters(profile.fields))
                     .await
-                    .map(DatabaseConnection::PostgreSql)
+                    .map(DatabaseClient::PostgreSql)
                     .map_err(DatabaseError::Connect)
             }
         }

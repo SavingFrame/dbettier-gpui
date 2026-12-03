@@ -1,6 +1,6 @@
 use gpui::{App, AppContext, Context, Entity, Global, Task};
 
-use crate::database::{connection::ConnectionParameters, profile::DatabaseBackend, profile_store};
+use crate::database::{client::ConnectionParameters, profile::DatabaseBackend};
 
 use super::{
     DatabaseConnectionProfile,

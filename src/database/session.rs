@@ -5,7 +5,7 @@ use gpui::{Context, EventEmitter, Task};
 
 use super::{
     catalog::{DatabaseSchema, LoadState},
-    connection::DatabaseConnection,
+    client::DatabaseClient,
     profile::DatabaseConnectionProfile,
 };
 
@@ -19,7 +19,7 @@ pub(crate) enum DatabaseSessionState {
     Disconnected,
     Connecting,
     Connected {
-        connection: DatabaseConnection,
+        connection: DatabaseClient,
         schemas: LoadState<Vec<DatabaseSchema>>,
     },
     Failed(String),
@@ -108,9 +108,9 @@ impl DatabaseSession {
         let profile_name = profile.name.clone();
         cx.spawn(async move |session, cx| {
             let result = runtime::spawn_result(cx, "database connection", async move {
-                let connection = DatabaseConnection::from_connection_profile(profile).await?;
-                let schemas = connection.list_schemas().await;
-                Ok::<_, super::connection::DatabaseError>((connection, schemas))
+                let client = DatabaseClient::from_connection_profile(profile).await?;
+                let schemas = client.list_schemas().await;
+                Ok::<_, super::client::DatabaseError>((client, schemas))
             })
             .await;
 

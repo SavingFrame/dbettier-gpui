@@ -7,7 +7,7 @@ use crate::{
     connection_editor::model::{SaveConnectionStatus, TestConnectionStatus},
     database::{
         DatabaseConnectionProfile,
-        connection::{ConnectionDetails, ConnectionParameters, DatabaseConnection},
+        client::{ConnectionDetails, ConnectionParameters, DatabaseClient},
         profile::DatabaseBackend,
         profile_store::{DatabaseProfileStore, WriteStatus},
     },
@@ -188,7 +188,7 @@ impl ConnectionEditor {
         self.test_connection_status =
             TestConnectionStatus::Running(Some(cx.spawn(async move |editor, cx| {
                 let result = runtime::spawn_result(cx, "connection test", async move {
-                    DatabaseConnection::test_connection(connection_details, backend).await
+                    DatabaseClient::test_connection(connection_details, backend).await
                 })
                 .await;
                 if let Err(error) = editor.update(cx, |editor, cx| {

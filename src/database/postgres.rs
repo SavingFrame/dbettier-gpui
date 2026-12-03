@@ -10,7 +10,7 @@ use sqlx::{
 use crate::database::{
     ConstraintType, DatabaseSchema, DatabaseTable, LoadState, TableColumn, TableConstraint,
     TableIndex,
-    connection::ConnectionDetails,
+    client::ConnectionDetails,
     result::{Cell, CellValue, QueryOutput, ResultColumn},
 };
 

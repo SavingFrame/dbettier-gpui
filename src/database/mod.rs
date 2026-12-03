@@ -1,5 +1,5 @@
 mod catalog;
-pub(crate) mod connection;
+pub(crate) mod client;
 mod postgres;
 pub(crate) mod profile;
 pub(crate) mod profile_storage;

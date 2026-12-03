@@ -1,4 +1,4 @@
-use crate::database::{connection::ConnectionParameters, postgres::PostgresDriver};
+use crate::database::{client::ConnectionParameters, postgres::PostgresDriver};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Clone, Copy)]
 pub enum DatabaseBackend {
@@ -18,7 +18,7 @@ impl DatabaseConnectionProfile {
     pub fn generate_uri(&self) -> String {
         match self.backend {
             DatabaseBackend::PostgreSql => PostgresDriver::details_to_uri(
-                super::connection::ConnectionDetails::Parameters(self.fields.clone()),
+                super::client::ConnectionDetails::Parameters(self.fields.clone()),
             ),
         }
     }

@@ -1,6 +1,6 @@
 use gpui::Task;
 
-use crate::database::connection::ConnectionDetails;
+use crate::database::client::ConnectionDetails;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ConnectionInputMode {
