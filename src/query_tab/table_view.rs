@@ -1,5 +1,3 @@
-use std::ops::Sub;
-
 use gpui::base::input::{EditorMode, InputBaseState};
 use gpui::component::table::{ColumnSort, TableEvent};
 use gpui::{App, Context, Entity, Subscription, Window, div, prelude::*, px, relative};
@@ -20,6 +18,7 @@ use crate::database::session::DatabaseSession;
 struct CellEdit {
     input_state: Entity<InputState>,
     cell: (usize, usize),
+    _input_event_subscription: Subscription,
 }
 struct ResultsTable {
     query_state: Entity<QueryState>,
@@ -77,7 +76,7 @@ impl TableDelegate for ResultsTable {
 
         let cells = output.rows.iter().filter_map(|row| row.get(column_index));
         let longest_cell = cells
-            .map(|v| v.to_string().chars().count())
+            .map(|v| v.value.to_string().chars().count())
             .max()
             .unwrap_or(0);
         let estimated_chars = longest_cell.max(column.name.clone().chars().count());
@@ -177,7 +176,7 @@ impl TableDelegate for ResultsTable {
             .as_ref()
             .and_then(|output| output.rows.get(row_index))
             .and_then(|row| row.get(column_index))
-            .map(ToString::to_string)
+            .map(|cell| cell.display_text())
             .unwrap_or_else(|| "Missing cell".to_owned());
         div()
             .w_full()
@@ -268,6 +267,7 @@ impl TableDelegate for ResultsTable {
 
 pub(crate) struct TableView {
     state: Entity<TableState<ResultsTable>>,
+    // NOTE: We also have query_state in the ResultsTable. Not sure if we want to store it in both structs
     query_state: Entity<QueryState>,
     session: Entity<DatabaseSession>,
     filter_input: Entity<EditorState>,
@@ -339,6 +339,7 @@ impl TableView {
                 };
                 view.on_table_double_click_cell(row, column, cx, window);
             });
+
         Self {
             state,
             query_state,
@@ -394,16 +395,43 @@ impl TableView {
             .as_ref()
             .and_then(|output| output.rows.get(row))
             .and_then(|cells| cells.get(data_column))
-            .map(ToString::to_string)
+            .map(|cell| cell.display_text())
         else {
             return;
         };
 
         let input_state = cx.new(|cx| InputState::new(window, cx).default_value(value));
+        let input_event_subscription =
+            cx.subscribe(&input_state, |view, state, event: &InputEvent, cx| {
+                if let InputEvent::PressEnter { .. } = event {
+                    let value = state.read(cx).text().to_string();
+                    let Some((row, column)) = view
+                        .state
+                        .read(cx)
+                        .delegate()
+                        .cell_edit
+                        .as_ref()
+                        .map(|cell_edit| cell_edit.cell)
+                    else {
+                        return;
+                    };
+                    view.query_state.update(cx, |query_state, _| {
+                        let cell = query_state
+                            .results
+                            .as_mut()
+                            .and_then(|output| output.rows.get_mut(row))
+                            .and_then(|cells| cells.get_mut(column));
+                        if let Some(cell) = cell {
+                            cell.new_value = Some(crate::database::result::CellEdit::Text(value));
+                        }
+                    });
+                }
+            });
         self.state.update(cx, |state, cx| {
             state.delegate_mut().cell_edit = Some(CellEdit {
                 input_state,
                 cell: (row, data_column),
+                _input_event_subscription: input_event_subscription,
             });
             cx.notify();
         })

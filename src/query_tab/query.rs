@@ -365,7 +365,11 @@ impl QueryState {
                             if let Err(error) = state.update(cx, |state, cx| {
                                 match result {
                                     Ok(output) => {
-                                        let count = output.rows.first().and_then(|row| row.first());
+                                        let count = output
+                                            .rows
+                                            .first()
+                                            .and_then(|row| row.first())
+                                            .map(|cell| &cell.value);
                                         match count {
                                             Some(CellValue::Integer(value)) => {
                                                 match usize::try_from(*value) {

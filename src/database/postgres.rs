@@ -11,7 +11,7 @@ use crate::database::{
     ConstraintType, DatabaseSchema, DatabaseTable, LoadState, TableColumn, TableConstraint,
     TableIndex,
     connection::ConnectionDetails,
-    result::{CellValue, QueryOutput, ResultColumn},
+    result::{Cell, CellValue, QueryOutput, ResultColumn},
 };
 
 #[derive(Clone)]
@@ -272,11 +272,14 @@ impl PostgresDriver {
         row.try_get(0)
     }
 }
-fn decode_cell(row: &PgRow, index: usize) -> Result<CellValue, sqlx::Error> {
+fn decode_cell(row: &PgRow, index: usize) -> Result<Cell, sqlx::Error> {
     let value = row.try_get_raw(index)?;
 
     if value.is_null() {
-        return Ok(CellValue::Null);
+        return Ok(Cell {
+            value: CellValue::Null,
+            new_value: None,
+        });
     }
 
     let cell = match value.type_info().name() {
@@ -314,10 +317,13 @@ fn decode_cell(row: &PgRow, index: usize) -> Result<CellValue, sqlx::Error> {
         }
     };
 
-    Ok(cell)
+    Ok(Cell {
+        value: cell,
+        new_value: None,
+    })
 }
 
-fn decode_row(row: PgRow) -> Result<Vec<CellValue>, sqlx::Error> {
+fn decode_row(row: PgRow) -> Result<Vec<Cell>, sqlx::Error> {
     (0..row.len())
         .map(|index| decode_cell(&row, index))
         .collect()

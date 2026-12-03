@@ -49,6 +49,26 @@ impl fmt::Display for CellValue {
     }
 }
 
+pub(crate) enum CellEdit {
+    Text(String),
+    SetNull,
+}
+
+pub(crate) struct Cell {
+    pub(crate) value: CellValue,
+    pub(crate) new_value: Option<CellEdit>,
+}
+
+impl Cell {
+    pub(crate) fn display_text(&self) -> String {
+        match &self.new_value {
+            Some(CellEdit::Text(text)) => text.to_string(),
+            Some(CellEdit::SetNull) => "NULL".to_string(),
+            None => self.value.to_string(),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct ResultColumn {
     pub(crate) name: String,
@@ -57,7 +77,7 @@ pub(crate) struct ResultColumn {
 
 pub(crate) struct QueryOutput {
     pub(crate) columns: Vec<ResultColumn>,
-    pub(crate) rows: Vec<Vec<CellValue>>,
+    pub(crate) rows: Vec<Vec<Cell>>,
     pub(crate) rows_affected: u64,
     pub(crate) elapsed: Duration,
 }
