@@ -2,7 +2,7 @@ use crate::database::result::QueryOutput;
 
 use super::{
     catalog::{DatabaseSchema, DatabaseTable},
-    postgres::PostgresDriver,
+    postgres::PostgresClient,
     profile::{DatabaseBackend, DatabaseConnectionProfile},
 };
 
@@ -43,7 +43,7 @@ pub(crate) enum ConnectionDetails {
 
 #[derive(Clone)]
 pub enum DatabaseClient {
-    PostgreSql(PostgresDriver),
+    PostgreSql(PostgresClient),
 }
 
 impl DatabaseClient {
@@ -108,7 +108,7 @@ impl DatabaseClient {
     ) -> Result<Self, DatabaseError> {
         match profile.backend {
             DatabaseBackend::PostgreSql => {
-                PostgresDriver::new(ConnectionDetails::Parameters(profile.fields))
+                PostgresClient::new(ConnectionDetails::Parameters(profile.fields))
                     .await
                     .map(DatabaseClient::PostgreSql)
                     .map_err(DatabaseError::Connect)
@@ -121,7 +121,7 @@ impl DatabaseClient {
         backend: DatabaseBackend,
     ) -> Result<String, DatabaseError> {
         match backend {
-            DatabaseBackend::PostgreSql => PostgresDriver::test_connection(connection_details)
+            DatabaseBackend::PostgreSql => PostgresClient::test_connection(connection_details)
                 .await
                 .map_err(DatabaseError::Connect),
         }

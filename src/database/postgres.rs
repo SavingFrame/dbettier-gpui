@@ -15,11 +15,11 @@ use crate::database::{
 };
 
 #[derive(Clone)]
-pub struct PostgresDriver {
+pub struct PostgresClient {
     pool: PgPool,
 }
 
-impl PostgresDriver {
+impl PostgresClient {
     pub async fn list_schemas(&self) -> Result<Vec<DatabaseSchema>, sqlx::Error> {
         let rows = sqlx::query("SELECT schema_name FROM information_schema.schemata")
             .fetch_all(&self.pool)
