@@ -1,11 +1,14 @@
-use gpui::component::table::ColumnSort;
+use std::ops::Sub;
+
+use gpui::base::input::{EditorMode, InputBaseState};
+use gpui::component::table::{ColumnSort, TableEvent};
 use gpui::{App, Context, Entity, Subscription, Window, div, prelude::*, px, relative};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, Size,
     button::{Button, ButtonVariants as _},
     dock::{BasePanel, Panel, PanelEvent},
-    input::{Editor, EditorState, InputEvent},
+    input::{Editor, EditorState, Input, InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenuItem},
     spinner::Spinner,
     table::{Column, DataTable, TableDelegate, TableState},
@@ -14,9 +17,15 @@ use gpui_kit::component::{
 use super::query::{QuerySource, QueryState, QueryStatus, SortDirection, SortField};
 use crate::database::session::DatabaseSession;
 
+struct CellEdit {
+    input_state: Entity<InputState>,
+    cell: (usize, usize),
+}
 struct ResultsTable {
     query_state: Entity<QueryState>,
     session: Entity<DatabaseSession>,
+
+    cell_edit: Option<CellEdit>,
 }
 
 impl ResultsTable {
@@ -24,6 +33,7 @@ impl ResultsTable {
         Self {
             query_state,
             session,
+            cell_edit: None,
         }
     }
 }
@@ -90,29 +100,6 @@ impl TableDelegate for ResultsTable {
             },
             None => col.sortable(),
         }
-
-        // query_state
-        //     .results
-        //     .as_ref()
-        //     .and_then(|output| output.columns.get(column_index))
-        //     .map(|column| {
-        //         let col = Column::new(format!("column-{column_index}"), column.name.clone());
-        //         let QuerySource::Table(query) = &query_state.query else {
-        //             return col;
-        //         };
-        //         match query
-        //             .ordering()
-        //             .iter()
-        //             .find(|v| v.column_name == column.name.clone())
-        //         {
-        //             Some(sort_field) => match sort_field.direction {
-        //                 SortDirection::Ascending => col.ascending(),
-        //                 SortDirection::Descending => col.descending(),
-        //             },
-        //             None => col.sortable(),
-        //         }
-        //     })
-        //     .unwrap_or_default()
     }
 
     fn loading(&self, cx: &App) -> bool {
@@ -171,8 +158,17 @@ impl TableDelegate for ResultsTable {
                 .truncate()
                 .text_right()
                 .text_color(cx.theme().muted_foreground)
-                .child((row_index + 1).to_string());
+                .child((row_index + 1).to_string())
+                .into_any_element();
         };
+
+        if let Some(cell_edit) = &self.cell_edit
+            && (row_index, column_index) == cell_edit.cell
+        {
+            return Input::new(&cell_edit.input_state)
+                .bordered(false)
+                .into_any_element();
+        }
 
         let text = self
             .query_state
@@ -189,6 +185,40 @@ impl TableDelegate for ResultsTable {
             .truncate()
             .text_color(cx.theme().foreground)
             .child(text)
+            .into_any_element()
+
+        // let is_selected = cx.entity().read(cx).selected_cell() == Some((row_index, column_index));
+
+        // if is_selected {
+        //     let text = self
+        //         .query_state
+        //         .read(cx)
+        //         .results
+        //         .as_ref()
+        //         .and_then(|output| output.rows.get(row_index))
+        //         .and_then(|row| row.get(column_index))
+        //         .map(ToString::to_string)
+        //         .unwrap_or_else(|| "Missing cell".to_owned());
+        //     div()
+        //         .w_full()
+        //         .min_w_0()
+        //         .truncate()
+        //         .text_color(cx.theme().foreground)
+        //         .child(text)
+        //         .into_any_element()
+        //     // let value = self
+        //     //     .query_state
+        //     //     .read(cx)
+        //     //     .results
+        //     //     .as_ref()
+        //     //     .and_then(|output| output.rows.get(row_index))
+        //     //     .and_then(|row| row.get(column_index))
+        //     //     .map(ToString::to_string)
+        //     //     .unwrap_or_else(|| "Missing cell".to_owned());
+        //     // let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
+        //     // Input::new(&input).into_any_element()
+        // } else {
+        // }
     }
 
     fn perform_sort(
@@ -248,6 +278,7 @@ pub(crate) struct TableView {
     _query_observation: Subscription,
     _ordering_observation: Subscription,
     _filtering_subscription: Subscription,
+    _editor_subscription: Subscription,
 }
 
 impl TableView {
@@ -290,58 +321,24 @@ impl TableView {
             &filter_input,
             window,
             |view, input, event: &InputEvent, _window, cx| {
-                if let InputEvent::PressEnter { .. } = event {
-                    let condition = input.read(cx).value().to_string();
-                    let session = view.session.clone();
-                    view.query_state.update(cx, |query_state, cx| {
-                        let QuerySource::Table(query) = &mut query_state.query else {
-                            return;
-                        };
-                        let filtering = if condition.trim().is_empty() {
-                            None
-                        } else {
-                            Some(condition)
-                        };
-                        query.set_filtering(filtering);
-                        query_state.execute(cx, session);
-                    })
-                }
+                view.on_filter_input_event(event, input, cx);
             },
         );
 
-        let ordering_observation =
-            cx.observe_in(&query_state, window, |view, query_state, window, cx| {
-                let ordering = match &query_state.read(cx).query {
-                    QuerySource::Table(query) => query.ordering_sql(),
-                    QuerySource::Sql(_) => String::new(),
-                };
-                view.ordering_input.update(cx, |input, cx| {
-                    input.set_value(ordering, window, cx);
-                })
-            });
-        let query_observation = cx.observe(&query_state, |view, _, cx| {
-            let column_names = view.query_state.read(cx).results.as_ref().map(|result| {
-                result
-                    .columns
-                    .iter()
-                    .map(|column| column.name.clone())
-                    .collect::<Vec<_>>()
-            });
-            let columns_changes = view.column_names != column_names;
-            if columns_changes {
-                view.column_names = column_names;
-            }
-            view.state.update(cx, |state, cx| {
-                // Well, refresh is basically update table header, so we need to call it only when
-                // header is changed. For example we dont need to call on ordering change, but we
-                // need to call it if we opened another table.
-                if columns_changes {
-                    state.refresh(cx);
-                }
-                cx.notify();
-            });
-            cx.notify();
+        let ordering_observation = cx.observe_in(&query_state, window, |view, _, window, cx| {
+            view.on_ordering_update(cx, window);
         });
+        let query_observation = cx.observe(&query_state, |view, _, cx| {
+            view.on_query_state_update(cx);
+        });
+
+        let editor_subscription =
+            cx.subscribe_in(&state, window, |view, _, event: &TableEvent, window, cx| {
+                let TableEvent::DoubleClickedCell(row, column) = *event else {
+                    return;
+                };
+                view.on_table_double_click_cell(row, column, cx, window);
+            });
         Self {
             state,
             query_state,
@@ -352,7 +349,98 @@ impl TableView {
             _query_observation: query_observation,
             _ordering_observation: ordering_observation,
             _filtering_subscription: filtering_subscription,
+            _editor_subscription: editor_subscription,
         }
+    }
+
+    fn on_filter_input_event(
+        &mut self,
+        event: &InputEvent,
+        input: &Entity<InputBaseState<EditorMode>>,
+        cx: &mut Context<Self>,
+    ) {
+        if let InputEvent::PressEnter { .. } = event {
+            let condition = input.read(cx).value().to_string();
+            let session = self.session.clone();
+            self.query_state.update(cx, |query_state, cx| {
+                let QuerySource::Table(query) = &mut query_state.query else {
+                    return;
+                };
+                let filtering = if condition.trim().is_empty() {
+                    None
+                } else {
+                    Some(condition)
+                };
+                query.set_filtering(filtering);
+                query_state.execute(cx, session);
+            })
+        }
+    }
+
+    fn on_table_double_click_cell(
+        &mut self,
+        row: usize,
+        column: usize,
+        cx: &mut Context<Self>,
+        window: &mut Window,
+    ) {
+        let Some(data_column) = column.checked_sub(1) else {
+            return;
+        };
+        let Some(value) = self
+            .query_state
+            .read(cx)
+            .results
+            .as_ref()
+            .and_then(|output| output.rows.get(row))
+            .and_then(|cells| cells.get(data_column))
+            .map(ToString::to_string)
+        else {
+            return;
+        };
+
+        let input_state = cx.new(|cx| InputState::new(window, cx).default_value(value));
+        self.state.update(cx, |state, cx| {
+            state.delegate_mut().cell_edit = Some(CellEdit {
+                input_state,
+                cell: (row, data_column),
+            });
+            cx.notify();
+        })
+    }
+
+    fn on_query_state_update(&mut self, cx: &mut Context<Self>) {
+        let column_names = self.query_state.read(cx).results.as_ref().map(|result| {
+            result
+                .columns
+                .iter()
+                .map(|column| column.name.clone())
+                .collect::<Vec<_>>()
+        });
+        let columns_changes = self.column_names != column_names;
+        if columns_changes {
+            self.column_names = column_names;
+        }
+        self.state.update(cx, |state, cx| {
+            // Well, refresh is basically update table header, so we need to call it only when
+            // header is changed. For example we dont need to call on ordering change, but we
+            // need to call it if we opened another table.
+            if columns_changes {
+                state.refresh(cx);
+            }
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    fn on_ordering_update(&mut self, cx: &mut Context<Self>, window: &mut Window) {
+        let ordering = match &self.query_state.read(cx).query {
+            QuerySource::Table(query) => query.ordering_sql(),
+            QuerySource::Sql(_) => String::new(),
+        };
+        self.ordering_input.update(cx, |input, cx| {
+            input.set_value(ordering, window, cx);
+        })
     }
 
     fn pagination_toolbar(&self, disabled: bool, cx: &mut Context<Self>) -> gpui::Div {
