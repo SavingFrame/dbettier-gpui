@@ -208,6 +208,9 @@ pub(crate) struct TableView {
     session: Entity<DatabaseSession>,
     filter_input: Entity<EditorState>,
     ordering_input: Entity<EditorState>,
+    // We need to store column names to compare it later with new query and update table header only
+    // if columns changed.
+    column_names: Option<Vec<String>>,
     _query_observation: Subscription,
     _ordering_observation: Subscription,
     _filtering_subscription: Subscription,
@@ -283,8 +286,24 @@ impl TableView {
                 })
             });
         let query_observation = cx.observe(&query_state, |view, _, cx| {
+            let column_names = view.query_state.read(cx).results.as_ref().map(|result| {
+                result
+                    .columns
+                    .iter()
+                    .map(|column| column.name.clone())
+                    .collect::<Vec<_>>()
+            });
+            let columns_changes = view.column_names != column_names;
+            if columns_changes {
+                view.column_names = column_names;
+            }
             view.state.update(cx, |state, cx| {
-                state.refresh(cx);
+                // Well, refresh is basically update table header, so we need to call it only when
+                // header is changed. For example we dont need to call on ordering change, but we
+                // need to call it if we opened another table.
+                if columns_changes {
+                    state.refresh(cx);
+                }
                 cx.notify();
             });
             cx.notify();
@@ -295,6 +314,7 @@ impl TableView {
             session,
             filter_input,
             ordering_input,
+            column_names: None,
             _query_observation: query_observation,
             _ordering_observation: ordering_observation,
             _filtering_subscription: filtering_subscription,
