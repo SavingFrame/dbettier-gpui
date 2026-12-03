@@ -57,28 +57,62 @@ impl TableDelegate for ResultsTable {
         };
         let query_state = self.query_state.read(cx);
 
-        query_state
-            .results
-            .as_ref()
-            .and_then(|output| output.columns.get(column_index))
-            .map(|column| {
-                let col = Column::new(format!("column-{column_index}"), column.name.clone());
-                let QuerySource::Table(query) = &query_state.query else {
-                    return col;
-                };
-                match query
-                    .ordering()
-                    .iter()
-                    .find(|v| v.column_name == column.name.clone())
-                {
-                    Some(sort_field) => match sort_field.direction {
-                        SortDirection::Ascending => col.ascending(),
-                        SortDirection::Descending => col.descending(),
-                    },
-                    None => col.sortable(),
-                }
-            })
-            .unwrap_or_default()
+        let Some(output) = query_state.results.as_ref() else {
+            return Column::default();
+        };
+
+        let Some(column) = output.columns.get(column_index) else {
+            return Column::default();
+        };
+
+        let cells = output.rows.iter().filter_map(|row| row.get(column_index));
+        let longest_cell = cells
+            .map(|v| v.to_string().chars().count())
+            .max()
+            .unwrap_or(0);
+        let estimated_chars = longest_cell.max(column.name.clone().chars().count());
+        let width = (estimated_chars as f32 * 8.0 + 32.0).clamp(64.0, 400.0);
+
+        let col = Column::new(format!("column-{column_index}"), column.name.clone()).width(width);
+
+        let QuerySource::Table(query) = &query_state.query else {
+            return col;
+        };
+
+        match query
+            .ordering()
+            .iter()
+            .find(|v| v.column_name == column.name.clone())
+        {
+            Some(sort_field) => match sort_field.direction {
+                SortDirection::Ascending => col.ascending(),
+                SortDirection::Descending => col.descending(),
+            },
+            None => col.sortable(),
+        }
+
+        // query_state
+        //     .results
+        //     .as_ref()
+        //     .and_then(|output| output.columns.get(column_index))
+        //     .map(|column| {
+        //         let col = Column::new(format!("column-{column_index}"), column.name.clone());
+        //         let QuerySource::Table(query) = &query_state.query else {
+        //             return col;
+        //         };
+        //         match query
+        //             .ordering()
+        //             .iter()
+        //             .find(|v| v.column_name == column.name.clone())
+        //         {
+        //             Some(sort_field) => match sort_field.direction {
+        //                 SortDirection::Ascending => col.ascending(),
+        //                 SortDirection::Descending => col.descending(),
+        //             },
+        //             None => col.sortable(),
+        //         }
+        //     })
+        //     .unwrap_or_default()
     }
 
     fn loading(&self, cx: &App) -> bool {
