@@ -1,4 +1,4 @@
-use gpui::base::input::{EditorMode, InputBaseState};
+use gpui::base::input::{EditorMode, InputBaseState, InputMode};
 use gpui::component::table::{ColumnSort, TableEvent};
 use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
 use gpui_kit::assets::IconName;
@@ -172,59 +172,42 @@ impl TableDelegate for ResultsTable {
                     state.focus_handle(cx).focus(window, cx);
                     cx.notify();
                 }))
-                .child(Input::new(&cell_edit.input_state).bordered(false))
+                .child(
+                    Input::new(&cell_edit.input_state)
+                        .bordered(false)
+                        .focus_bordered(false)
+                        .appearance(false),
+                )
                 .into_any_element();
         }
 
-        let text = self
+        if let Some(cell) = self
             .query_state
             .read(cx)
             .results
             .as_ref()
             .and_then(|output| output.rows.get(row_index))
             .and_then(|row| row.get(column_index))
-            .map(|cell| cell.display_text())
-            .unwrap_or_else(|| "Missing cell".to_owned());
-        div()
-            .w_full()
-            .min_w_0()
-            .truncate()
-            .text_color(cx.theme().foreground)
-            .child(text)
-            .into_any_element()
-
-        // let is_selected = cx.entity().read(cx).selected_cell() == Some((row_index, column_index));
-
-        // if is_selected {
-        //     let text = self
-        //         .query_state
-        //         .read(cx)
-        //         .results
-        //         .as_ref()
-        //         .and_then(|output| output.rows.get(row_index))
-        //         .and_then(|row| row.get(column_index))
-        //         .map(ToString::to_string)
-        //         .unwrap_or_else(|| "Missing cell".to_owned());
-        //     div()
-        //         .w_full()
-        //         .min_w_0()
-        //         .truncate()
-        //         .text_color(cx.theme().foreground)
-        //         .child(text)
-        //         .into_any_element()
-        //     // let value = self
-        //     //     .query_state
-        //     //     .read(cx)
-        //     //     .results
-        //     //     .as_ref()
-        //     //     .and_then(|output| output.rows.get(row_index))
-        //     //     .and_then(|row| row.get(column_index))
-        //     //     .map(ToString::to_string)
-        //     //     .unwrap_or_else(|| "Missing cell".to_owned());
-        //     // let input = cx.new(|cx| InputState::new(window, cx).default_value(value));
-        //     // Input::new(&input).into_any_element()
-        // } else {
-        // }
+        {
+            div()
+                .w_full()
+                .min_w_0()
+                .truncate()
+                .when(cell.has_new_value(), |div| {
+                    div.border_color(cx.theme().danger_foreground)
+                })
+                .text_color(cx.theme().foreground)
+                .child(cell.display_text())
+                .into_any_element()
+        } else {
+            div()
+                .w_full()
+                .min_w_0()
+                .truncate()
+                .text_color(cx.theme().foreground)
+                .child("Missing cell.".to_owned())
+                .into_any_element()
+        }
     }
 
     fn perform_sort(
@@ -429,27 +412,7 @@ impl TableView {
         let input_event_subscription =
             cx.subscribe(&input_state, |view, state, event: &InputEvent, cx| {
                 if let InputEvent::PressEnter { .. } = event {
-                    let value = state.read(cx).text().to_string();
-                    let Some((row, column)) = view
-                        .state
-                        .read(cx)
-                        .delegate()
-                        .cell_edit
-                        .as_ref()
-                        .map(|cell_edit| cell_edit.cell)
-                    else {
-                        return;
-                    };
-                    view.query_state.update(cx, |query_state, _| {
-                        let cell = query_state
-                            .results
-                            .as_mut()
-                            .and_then(|output| output.rows.get_mut(row))
-                            .and_then(|cells| cells.get_mut(column));
-                        if let Some(cell) = cell {
-                            cell.new_value = Some(crate::database::result::CellEdit::Text(value));
-                        }
-                    });
+                    view.update_cell(state, cx)
                 }
             });
         self.state.update(cx, |state, cx| {
@@ -462,6 +425,30 @@ impl TableView {
         })
     }
 
+    fn update_cell(&mut self, state: Entity<InputBaseState<InputMode>>, cx: &mut Context<Self>) {
+        let value = state.read(cx).text().to_string();
+        let Some((row, column)) = self
+            .state
+            .read(cx)
+            .delegate()
+            .cell_edit
+            .as_ref()
+            .map(|cell_edit| cell_edit.cell)
+        else {
+            return;
+        };
+        self.query_state.update(cx, |query_state, _| {
+            let cell = query_state
+                .results
+                .as_mut()
+                .and_then(|output| output.rows.get_mut(row))
+                .and_then(|cells| cells.get_mut(column));
+            if let Some(cell) = cell {
+                cell.new_value = Some(crate::database::result::CellEdit::Text(value));
+            }
+        });
+    }
+
     fn on_table_click_cell(
         &mut self,
         row: usize,
@@ -472,15 +459,12 @@ impl TableView {
         let Some(data_column) = column.checked_sub(1) else {
             return;
         };
-        if let Some((existing_row, existing_col)) = self
-            .state
-            .read(cx)
-            .delegate()
-            .cell_edit
-            .as_ref()
-            .map(|cell_edit| cell_edit.cell)
-            && (row, data_column) != (existing_row, existing_col)
-        {
+        let Some(cell_edit) = self.state.read(cx).delegate().cell_edit.as_ref() else {
+            return;
+        };
+        if (row, data_column) != cell_edit.cell {
+            let input_state = cell_edit.input_state.clone();
+            self.update_cell(input_state, cx);
             self.state.update(cx, |state, cx| {
                 state.delegate_mut().cell_edit = None;
                 cx.notify();

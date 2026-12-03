@@ -67,6 +67,10 @@ impl Cell {
             None => self.value.to_string(),
         }
     }
+
+    pub(crate) fn has_new_value(&self) -> bool {
+        self.new_value.is_some()
+    }
 }
 
 #[derive(Clone)]
