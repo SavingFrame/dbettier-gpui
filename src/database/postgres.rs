@@ -4,7 +4,7 @@ use std::{collections::HashMap, time::Instant};
 use sqlx::{
     Column, Connection, Either, Executor, PgPool, Row, SqlSafeStr, TypeInfo, ValueRef,
     postgres::{PgConnection, PgRow},
-    types::chrono::{DateTime, NaiveDateTime, Utc},
+    types::chrono::{DateTime, NaiveDate, NaiveDateTime, Utc},
 };
 
 use crate::database::{
@@ -286,6 +286,7 @@ fn decode_cell(row: &PgRow, index: usize) -> Result<CellValue, sqlx::Error> {
         "INT8" => CellValue::Integer(row.try_get(index)?),
         "FLOAT4" => CellValue::Float(f64::from(row.try_get::<f32, _>(index)?)),
         "FLOAT8" => CellValue::Float(row.try_get(index)?),
+        "NUMERIC" => CellValue::BigDecimal(row.try_get(index)?),
         "TEXT" | "VARCHAR" | "BPCHAR" | "NAME" => CellValue::Text(row.try_get(index)?),
         "BYTEA" => CellValue::Bytes(row.try_get(index)?),
         "UUID" => CellValue::Uuid(row.try_get::<uuid::Uuid, _>(index)?),
@@ -297,6 +298,10 @@ fn decode_cell(row: &PgRow, index: usize) -> Result<CellValue, sqlx::Error> {
         "TIMESTAMP" => {
             let timestamp = row.try_get::<NaiveDateTime, _>(index)?;
             CellValue::Timestamp(timestamp.to_string())
+        }
+        "DATE" => {
+            let date = row.try_get::<NaiveDate, _>(index)?;
+            CellValue::Date(date.to_string())
         }
         type_name => {
             return Err(sqlx::Error::Decode(

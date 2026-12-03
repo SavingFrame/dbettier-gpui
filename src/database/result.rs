@@ -1,5 +1,7 @@
 use std::{fmt, time::Duration};
 
+use sqlx::types::BigDecimal;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CellValue {
     Null,
@@ -7,6 +9,7 @@ pub(crate) enum CellValue {
     Integer(i64),
     UnsignedInteger(u64),
     Float(f64),
+    BigDecimal(BigDecimal),
     // Preserve exact decimal precision rather than converting to floating point.
     Decimal(String),
     Uuid(uuid::Uuid),
@@ -28,6 +31,7 @@ impl fmt::Display for CellValue {
             Self::UnsignedInteger(value) => write!(formatter, "{value}"),
             Self::Float(value) => write!(formatter, "{value}"),
             Self::Uuid(value) => write!(formatter, "{value}"),
+            Self::BigDecimal(value) => write!(formatter, "{value}"),
             Self::Decimal(value)
             | Self::Text(value)
             | Self::Date(value)
