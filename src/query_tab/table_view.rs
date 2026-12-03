@@ -194,7 +194,7 @@ impl TableDelegate for ResultsTable {
                 .min_w_0()
                 .truncate()
                 .when(cell.has_new_value(), |div| {
-                    div.border_color(cx.theme().danger_foreground)
+                    div.bg(cx.theme().warning).opacity(0.18)
                 })
                 .text_color(cx.theme().foreground)
                 .child(cell.display_text())
@@ -408,11 +408,18 @@ impl TableView {
             return;
         }
         let input_state = cx.new(|cx| InputState::new(window, cx).default_value(value));
-        input_state.update(cx, |input, cx| input.focus(window, cx));
+        input_state.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.select_all(window, cx);
+        });
         let input_event_subscription =
             cx.subscribe(&input_state, |view, state, event: &InputEvent, cx| {
                 if let InputEvent::PressEnter { .. } = event {
-                    view.update_cell(state, cx)
+                    view.state.update(cx, |state, cx| {
+                        state.delegate_mut().cell_edit = None;
+                        cx.notify();
+                    });
+                    view.update_cell(state, cx);
                 }
             });
         self.state.update(cx, |state, cx| {
