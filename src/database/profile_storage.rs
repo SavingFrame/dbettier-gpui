@@ -40,6 +40,15 @@ impl FileDatabaseStorage {
 
 impl DatabaseStorage for FileDatabaseStorage {
     fn load(&self) -> Result<Vec<DatabaseConnectionProfile>, StorageError> {
+        std::fs::create_dir_all(
+            self.path
+                .parent()
+                .expect("File database storage path is not absolute path."),
+        )
+        .map_err(|source| StorageError::WriteFile {
+            path: self.path.clone(),
+            source,
+        })?;
         let contents = match std::fs::read_to_string(&self.path) {
             Ok(contents) => contents,
             Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

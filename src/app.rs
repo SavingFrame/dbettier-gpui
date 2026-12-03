@@ -16,8 +16,8 @@ use crate::{
 };
 
 fn database_storage() -> Result<FileDatabaseStorage, String> {
-    let config_directory = dirs::config_dir()
-        .ok_or_else(|| "the system config directory is unavailable".to_owned())?;
+    let config_directory = dirs::data_local_dir()
+        .ok_or_else(|| "the system local_dir directory is unavailable".to_owned())?;
 
     Ok(FileDatabaseStorage::new(
         config_directory.join("dbettier").join("databases.json"),
