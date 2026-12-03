@@ -339,13 +339,19 @@ impl TableView {
             view.on_query_state_update(cx);
         });
 
-        let editor_subscription =
-            cx.subscribe_in(&state, window, |view, _, event: &TableEvent, window, cx| {
-                let TableEvent::DoubleClickedCell(row, column) = *event else {
-                    return;
-                };
-                view.on_table_double_click_cell(row, column, cx, window);
-            });
+        let editor_subscription = cx.subscribe_in(
+            &state,
+            window,
+            |view, _, event: &TableEvent, window, cx| match *event {
+                TableEvent::DoubleClickedCell(row, column) => {
+                    view.on_table_double_click_cell(row, column, cx, window)
+                }
+                TableEvent::SelectCell(row, column) => {
+                    view.on_table_click_cell(row, column, cx, window)
+                }
+                _ => (),
+            },
+        );
 
         Self {
             state,
@@ -419,6 +425,7 @@ impl TableView {
             return;
         }
         let input_state = cx.new(|cx| InputState::new(window, cx).default_value(value));
+        input_state.update(cx, |input, cx| input.focus(window, cx));
         let input_event_subscription =
             cx.subscribe(&input_state, |view, state, event: &InputEvent, cx| {
                 if let InputEvent::PressEnter { .. } = event {
@@ -453,6 +460,32 @@ impl TableView {
             });
             cx.notify();
         })
+    }
+
+    fn on_table_click_cell(
+        &mut self,
+        row: usize,
+        column: usize,
+        cx: &mut Context<Self>,
+        _: &mut Window,
+    ) {
+        let Some(data_column) = column.checked_sub(1) else {
+            return;
+        };
+        if let Some((existing_row, existing_col)) = self
+            .state
+            .read(cx)
+            .delegate()
+            .cell_edit
+            .as_ref()
+            .map(|cell_edit| cell_edit.cell)
+            && (row, data_column) != (existing_row, existing_col)
+        {
+            self.state.update(cx, |state, cx| {
+                state.delegate_mut().cell_edit = None;
+                cx.notify();
+            })
+        }
     }
 
     fn on_query_state_update(&mut self, cx: &mut Context<Self>) {
