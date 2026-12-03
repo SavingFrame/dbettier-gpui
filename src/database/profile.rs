@@ -1,4 +1,4 @@
-use crate::database::{client::ConnectionParameters, postgres::PostgresClient};
+use crate::database::{backends::PostgresClient, client::ConnectionParameters};
 
 #[derive(Debug, serde::Serialize, serde::Deserialize, Clone, Copy)]
 pub enum DatabaseBackend {

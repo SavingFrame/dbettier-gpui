@@ -1,6 +1,6 @@
+mod backends;
 mod catalog;
 pub(crate) mod client;
-mod postgres;
 pub(crate) mod profile;
 pub(crate) mod profile_storage;
 pub(crate) mod profile_store;

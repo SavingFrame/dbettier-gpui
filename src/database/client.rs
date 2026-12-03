@@ -1,8 +1,8 @@
 use crate::database::result::QueryOutput;
 
 use super::{
+    backends::PostgresClient,
     catalog::{DatabaseSchema, DatabaseTable},
-    postgres::PostgresClient,
     profile::{DatabaseBackend, DatabaseConnectionProfile},
 };
 
