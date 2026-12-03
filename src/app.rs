@@ -34,6 +34,7 @@ pub(crate) fn run() {
             }
             init(cx);
             crate::connection_editor::init(cx);
+            crate::query_tab::init(cx);
             Theme::change(ThemeMode::Dark, None, cx);
             Theme::update(cx, |theme| {
                 theme.notification.max_items = 3;

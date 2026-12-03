@@ -1,6 +1,6 @@
 use gpui::base::input::{EditorMode, InputBaseState};
 use gpui::component::table::{ColumnSort, TableEvent};
-use gpui::{App, Context, Entity, Subscription, Window, div, prelude::*, px, relative};
+use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, Size,
@@ -14,6 +14,7 @@ use gpui_kit::component::{
 
 use super::query::{QuerySource, QueryState, QueryStatus, SortDirection, SortField};
 use crate::database::session::DatabaseSession;
+use crate::query_tab::CancelCellEdit;
 
 struct CellEdit {
     input_state: Entity<InputState>,
@@ -164,8 +165,14 @@ impl TableDelegate for ResultsTable {
         if let Some(cell_edit) = &self.cell_edit
             && (row_index, column_index) == cell_edit.cell
         {
-            return Input::new(&cell_edit.input_state)
-                .bordered(false)
+            return div()
+                .key_context("CellEdit")
+                .on_action(cx.listener(|state, _: &CancelCellEdit, window, cx| {
+                    state.delegate_mut().cell_edit = None;
+                    state.focus_handle(cx).focus(window, cx);
+                    cx.notify();
+                }))
+                .child(Input::new(&cell_edit.input_state).bordered(false))
                 .into_any_element();
         }
 
@@ -400,6 +407,17 @@ impl TableView {
             return;
         };
 
+        if let Some((existing_row, existing_col)) = self
+            .state
+            .read(cx)
+            .delegate()
+            .cell_edit
+            .as_ref()
+            .map(|cell_edit| cell_edit.cell)
+            && (row, data_column) == (existing_row, existing_col)
+        {
+            return;
+        }
         let input_state = cx.new(|cx| InputState::new(window, cx).default_value(value));
         let input_event_subscription =
             cx.subscribe(&input_state, |view, state, event: &InputEvent, cx| {
