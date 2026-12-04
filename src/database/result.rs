@@ -20,6 +20,7 @@ pub(crate) enum CellValue {
     Time(String),
     Timestamp(String),
     Json(serde_json::Value),
+    TextArray(Vec<String>),
 }
 
 impl fmt::Display for CellValue {
@@ -37,6 +38,12 @@ impl fmt::Display for CellValue {
             | Self::Date(value)
             | Self::Time(value)
             | Self::Timestamp(value) => formatter.write_str(value),
+
+            Self::TextArray(value) => {
+                let comma_separated = value.join(", ");
+                write!(formatter, "[{comma_separated}]");
+                Ok(())
+            }
             Self::Bytes(bytes) => {
                 formatter.write_str("\\x")?;
                 for byte in bytes {

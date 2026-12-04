@@ -20,7 +20,7 @@ pub struct PostgresClient {
 }
 
 impl PostgresClient {
-    pub async fn list_schemas(&self) -> Result<Vec<DatabaseSchema>, sqlx::Error> {
+    pub async fn query_list_schemas(&self) -> Result<Vec<DatabaseSchema>, sqlx::Error> {
         let rows = sqlx::query("SELECT schema_name FROM information_schema.schemata")
             .fetch_all(&self.pool)
             .await?;
@@ -34,7 +34,10 @@ impl PostgresClient {
             .collect()
     }
 
-    pub async fn list_tables(&self, schema_name: &str) -> Result<Vec<DatabaseTable>, sqlx::Error> {
+    pub async fn query_list_tables(
+        &self,
+        schema_name: &str,
+    ) -> Result<Vec<DatabaseTable>, sqlx::Error> {
         let rows =
             sqlx::query("SELECT table_name FROM information_schema.tables WHERE table_schema = $1 ORDER BY table_name")
                 .bind(schema_name)
@@ -291,6 +294,7 @@ fn decode_cell(row: &PgRow, index: usize) -> Result<Cell, sqlx::Error> {
         "FLOAT8" => CellValue::Float(row.try_get(index)?),
         "NUMERIC" => CellValue::BigDecimal(row.try_get(index)?),
         "TEXT" | "VARCHAR" | "BPCHAR" | "NAME" => CellValue::Text(row.try_get(index)?),
+        "TEXT[]" => CellValue::TextArray(row.try_get(index)?),
         "BYTEA" => CellValue::Bytes(row.try_get(index)?),
         "UUID" => CellValue::Uuid(row.try_get::<uuid::Uuid, _>(index)?),
         "JSONB" | "JSON" => CellValue::Json(row.try_get(index)?),
