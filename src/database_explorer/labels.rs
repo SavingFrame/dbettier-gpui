@@ -38,7 +38,11 @@ pub(super) fn constraint_label(constraint: &TableConstraint) -> String {
     if constraint.nulls_distinct == Some(false) {
         attributes.push("nulls not distinct".to_string());
     }
-    format!("{} ({})", constraint.name, attributes.join(", "))
+    let mut label = format!("{} ({})", constraint.name, attributes.join(", "));
+    if !constraint.key_columns.is_empty() {
+        label.push_str(&format!(" ({})", constraint.key_columns.join(", ")));
+    }
+    label
 }
 
 pub(super) fn index_label(index: &TableIndex) -> String {

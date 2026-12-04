@@ -2,7 +2,8 @@ use futures::TryStreamExt;
 use std::{collections::HashMap, time::Instant};
 
 use sqlx::{
-    Column, Connection, Either, Executor, PgPool, Row, SqlSafeStr, TypeInfo, ValueRef,
+    Column, Connection, Either, Executor, PgPool, Postgres, QueryBuilder, Row, SqlSafeStr,
+    TypeInfo, ValueRef,
     postgres::{PgConnection, PgRow},
     types::chrono::{DateTime, NaiveDate, NaiveDateTime, Utc},
 };
@@ -11,7 +12,8 @@ use crate::database::{
     ConstraintType, DatabaseSchema, DatabaseTable, LoadState, TableColumn, TableConstraint,
     TableIndex,
     client::ConnectionDetails,
-    result::{Cell, CellValue, QueryOutput, ResultColumn},
+    result::{Cell, CellEdit, CellValue, QueryOutput, ResultColumn},
+    target::TableTarget,
 };
 
 #[derive(Clone)]
@@ -113,8 +115,19 @@ impl PostgresClient {
         tables: &mut [DatabaseTable],
     ) -> Result<(), sqlx::Error> {
         let rows = sqlx::query(
-            "SELECT constraint_name, table_name, constraint_type, is_deferrable, nulls_distinct
-        FROM information_schema.table_constraints
+            "SELECT constraint_name, table_name, constraint_type, is_deferrable, nulls_distinct,
+       ARRAY(
+       SELECT kcu.column_name::text
+       FROM information_schema.key_column_usage AS kcu
+       WHERE kcu.constraint_catalog = tc.constraint_catalog
+         AND kcu.constraint_schema = tc.constraint_schema
+         AND kcu.constraint_name = tc.constraint_name
+         AND kcu.table_catalog = tc.table_catalog
+         AND kcu.table_schema = tc.table_schema
+         AND kcu.table_name = tc.table_name
+       ORDER BY kcu.ordinal_position
+        ) AS key_columns
+        FROM information_schema.table_constraints AS tc
         WHERE table_schema = $1;",
         )
         .bind(schema_name)
@@ -132,6 +145,7 @@ impl PostgresClient {
                 nulls_distinct: row
                     .try_get::<Option<String>, _>("nulls_distinct")?
                     .map(|v| v == "YES"),
+                key_columns: row.try_get::<Vec<String>, _>("key_columns")?,
             };
             constraints_by_table
                 .entry(table_name)
@@ -190,10 +204,67 @@ impl PostgresClient {
     }
 
     pub async fn execute_query(&self, query: String) -> Result<QueryOutput, sqlx::Error> {
+        let mut connection = self.pool.acquire().await?;
+        self.execute_on(&mut connection, sqlx::raw_sql(sqlx::AssertSqlSafe(query)))
+            .await
+    }
+
+    pub(crate) async fn start_transaction(
+        &self,
+    ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
+        self.pool.begin().await
+    }
+
+    pub async fn update(
+        &self,
+        target: TableTarget,
+        sql_where: HashMap<&str, &CellValue>,
+        set: HashMap<String, &CellEdit>,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<QueryOutput, sqlx::Error> {
+        let table_name = target.table_name.clone();
+        let schema_name = target.schema_name.clone();
+        let from_clause = format!("\"{schema_name}\".\"{table_name}\"",);
+        let mut query_builder: QueryBuilder<Postgres> = QueryBuilder::new("UPDATE ");
+        query_builder.push(from_clause);
+        query_builder.push(" SET ");
+        let mut assignments = query_builder.separated(", ");
+        for (column, value) in &set {
+            match value {
+                CellEdit::Text(value) => {
+                    assignments
+                        .push(format!("{column} = "))
+                        .push_bind_unseparated(value.as_str());
+                }
+                CellEdit::SetNull => {
+                    assignments.push(format!("{column} = NULL"));
+                }
+            }
+        }
+
+        query_builder.push(" WHERE ");
+
+        let mut where_clause = query_builder.separated(" AND ");
+        for (column, value) in &sql_where {
+            where_clause
+                .push(format!("{column} = "))
+                .push_bind_unseparated(value.to_string());
+        }
+        self.execute_on(&mut **transaction, query_builder.build())
+            .await
+    }
+
+    async fn execute_on<'query>(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        mut query: impl sqlx::Execute<'query, Postgres> + 'query,
+    ) -> Result<QueryOutput, sqlx::Error> {
         let started = Instant::now();
 
-        let sql = sqlx::AssertSqlSafe(query).into_sql_str();
-        let mut stream = sqlx::raw_sql(sql.clone()).fetch_many(&self.pool);
+        // let sql = sqlx::AssertSqlSafe(query).into_sql_str();
+        let arguments = query.take_arguments().map_err(sqlx::Error::Encode)?;
+        let sql = query.sql();
+        let mut stream = (&mut *connection).fetch_many((sql.clone(), arguments));
         let mut columns = None;
 
         let mut rows = Vec::new();
@@ -216,10 +287,11 @@ impl PostgresClient {
                 }
             }
         }
+        drop(stream);
         let columns = match columns {
             Some(columns) => columns,
             None => {
-                let description = self.pool.describe(sql).await?;
+                let description = connection.describe(sql).await?;
                 description
                     .columns()
                     .iter()

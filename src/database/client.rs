@@ -1,4 +1,9 @@
-use crate::database::result::QueryOutput;
+use std::collections::HashMap;
+
+use futures::TryFutureExt;
+use serde_json::error::Category::Data;
+
+use crate::database::{result::QueryOutput, target::TableTarget};
 
 use super::{
     backends::PostgresClient,
@@ -23,6 +28,9 @@ pub enum DatabaseError {
 
     #[error("failed to execute query: {0}")]
     ExecuteQuery(#[source] sqlx::Error),
+
+    #[error("table has no primary key, can't update it")]
+    NoPrimaryKeys,
 }
 
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -56,7 +64,7 @@ impl DatabaseClient {
     pub async fn list_schemas(&self) -> Result<Vec<DatabaseSchema>, DatabaseError> {
         match self {
             DatabaseClient::PostgreSql(database) => database
-                .list_schemas()
+                .query_list_schemas()
                 .await
                 .map_err(DatabaseError::ListSchemas),
         }
@@ -71,22 +79,74 @@ impl DatabaseClient {
         }
     }
 
-    // pub async fn execute_query_output_changes(
-    //     &self,
-    //     query_output: QueryOutput,
-    // ) -> Result<QueryOutput, DatabaseError> {
-    //     let changed_rows = query_output
-    //         .rows
-    //         .iter()
-    //         .filter(|v| v.iter().any(|cell| cell.has_new_value()));
-    //     if changed_rows.count() == 0 {
-    //         return Ok(query_output);
-    //     };
-    //     let database = match self {
-    //         DatabaseClient::PostgreSql(database) => database,
-    //     };
-    //     // Ok()
-    // }
+    pub async fn apply_table_edits(
+        &self,
+        query_output: QueryOutput,
+        table: DatabaseTable,
+        target: TableTarget,
+    ) -> Result<Vec<QueryOutput>, DatabaseError> {
+        let mut changed_rows = query_output
+            .rows
+            .iter()
+            .filter(|v| v.iter().any(|cell| cell.has_new_value()))
+            .peekable();
+        let mut outputs = Vec::new();
+        if changed_rows.peek().is_none() {
+            outputs.push(query_output);
+            return Ok(outputs);
+        };
+        let driver_client = match self {
+            DatabaseClient::PostgreSql(driver_client) => driver_client,
+        };
+        let mut transaction = driver_client
+            .start_transaction()
+            .await
+            .map_err(DatabaseError::ExecuteQuery)?;
+
+        let Some(primary_keys) = table.primary_keys() else {
+            return Err(DatabaseError::NoPrimaryKeys);
+        };
+        let Some(primary_key_indexes) = primary_keys
+            .key_columns
+            .iter()
+            .map(|key_name| {
+                query_output
+                    .columns
+                    .iter()
+                    .position(|column| column.name.as_str() == key_name.as_str())
+            })
+            .collect::<Option<Vec<usize>>>()
+        else {
+            return Err(DatabaseError::NoPrimaryKeys);
+        };
+
+        for row in changed_rows {
+            let mut set = HashMap::new();
+            for (column, cell) in query_output.columns.iter().zip(row.iter()) {
+                if let Some(new_value) = &cell.new_value {
+                    set.insert(column.name.as_str().to_string(), new_value);
+                }
+            }
+            let mut where_ = HashMap::new();
+            for (key_name, &key_ix) in primary_keys.key_columns.iter().zip(&primary_key_indexes) {
+                let cell = row.get(key_ix).ok_or(DatabaseError::NoPrimaryKeys)?;
+                where_.insert(key_name.as_str(), &cell.value);
+            }
+
+            match driver_client
+                .update(target.clone(), where_, set, &mut transaction)
+                .await
+            {
+                Ok(output) => outputs.push(output),
+                Err(error) => return Err(DatabaseError::ExecuteQuery(error)),
+            }
+        }
+        transaction
+            .commit()
+            .await
+            .map_err(DatabaseError::ExecuteQuery)?;
+        Ok(outputs)
+    }
 
     pub async fn list_tables(
         &self,
@@ -94,7 +154,7 @@ impl DatabaseClient {
     ) -> Result<Vec<DatabaseTable>, DatabaseError> {
         match self {
             DatabaseClient::PostgreSql(database) => database
-                .list_tables(schema_name)
+                .query_list_tables(schema_name)
                 .await
                 .map_err(|source| DatabaseError::ListTables {
                     schema_name: schema_name.to_string(),

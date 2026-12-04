@@ -1,4 +1,4 @@
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub enum ConstraintType {
     ForeignKey,
     Unique,
@@ -35,6 +35,7 @@ pub struct TableConstraint {
     pub constraint_type: ConstraintType,
     pub is_deferrable: bool,
     pub nulls_distinct: Option<bool>,
+    pub key_columns: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -51,6 +52,14 @@ pub struct DatabaseTable {
     pub columns: Vec<TableColumn>,
     pub constraints: Vec<TableConstraint>,
     pub indexes: Vec<TableIndex>,
+}
+
+impl DatabaseTable {
+    pub(crate) fn primary_keys(&self) -> Option<&TableConstraint> {
+        self.constraints
+            .iter()
+            .find(|constraint| constraint.constraint_type == ConstraintType::PrimaryKey)
+    }
 }
 
 #[derive(Clone)]
