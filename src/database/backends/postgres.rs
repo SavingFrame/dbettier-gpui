@@ -11,7 +11,7 @@ use sqlx::{
 use crate::database::{
     ConstraintType, DatabaseSchema, DatabaseTable, LoadState, TableColumn, TableConstraint,
     TableIndex,
-    client::ConnectionDetails,
+    client::{ConnectionDetails, RowEdit},
     result::{Cell, CellEdit, CellValue, QueryOutput, ResultColumn},
     target::TableTarget,
 };
@@ -218,8 +218,7 @@ impl PostgresClient {
     pub async fn update(
         &self,
         target: TableTarget,
-        sql_where: HashMap<&str, &CellValue>,
-        set: HashMap<String, &CellEdit>,
+        edit: RowEdit,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ) -> Result<QueryOutput, sqlx::Error> {
         let table_name = target.table_name.clone();
@@ -229,12 +228,13 @@ impl PostgresClient {
         query_builder.push(from_clause);
         query_builder.push(" SET ");
         let mut assignments = query_builder.separated(", ");
-        for (column, value) in &set {
+        for (column, column_type, value) in edit.changes {
             match value {
                 CellEdit::Text(value) => {
                     assignments
                         .push(format!("{column} = "))
-                        .push_bind_unseparated(value.as_str());
+                        .push_bind_unseparated(value.as_str())
+                        .push_unseparated(format!("::{column_type}"));
                 }
                 CellEdit::SetNull => {
                     assignments.push(format!("{column} = NULL"));
@@ -245,12 +245,13 @@ impl PostgresClient {
         query_builder.push(" WHERE ");
 
         let mut where_clause = query_builder.separated(" AND ");
-        for (column, value) in &sql_where {
+        for (column, column_type, value) in edit.original_primary_key {
             where_clause
                 .push(format!("{column} = "))
-                .push_bind_unseparated(value.to_string());
+                .push_bind_unseparated(value.to_string())
+                .push_unseparated(format!("::{column_type}"));
         }
-        self.execute_on(&mut **transaction, query_builder.build())
+        self.execute_on(&mut *transaction, query_builder.build())
             .await
     }
 
@@ -265,6 +266,7 @@ impl PostgresClient {
         let arguments = query.take_arguments().map_err(sqlx::Error::Encode)?;
         let sql = query.sql();
         let mut stream = (&mut *connection).fetch_many((sql.clone(), arguments));
+        println!("sql {}", sql.as_str());
         let mut columns = None;
 
         let mut rows = Vec::new();

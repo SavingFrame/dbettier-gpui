@@ -14,7 +14,7 @@ use gpui_kit::component::{
 
 use super::query::{QuerySource, QueryState, QueryStatus, SortDirection, SortField};
 use crate::database::session::DatabaseSession;
-use crate::query_tab::CancelCellEdit;
+use crate::query_tab::{ApplyTableChanges, CancelCellEdit};
 
 struct CellEdit {
     input_state: Entity<InputState>,
@@ -450,7 +450,9 @@ impl TableView {
                 .as_mut()
                 .and_then(|output| output.rows.get_mut(row))
                 .and_then(|cells| cells.get_mut(column));
-            if let Some(cell) = cell {
+            if let Some(cell) = cell
+                && cell.value.to_string() != value
+            {
                 cell.new_value = Some(crate::database::result::CellEdit::Text(value));
             }
         });
@@ -501,6 +503,15 @@ impl TableView {
             cx.notify();
         });
         cx.notify();
+    }
+
+    fn on_apply_table_changes(&mut self, cx: &mut Context<Self>) {
+        // let Some(results) = self.query_state.read(cx).results.as_ref() else {
+        //     return;
+        // };
+        self.query_state.update(cx, |state, cx| {
+            state.apply_table_edits(cx, self.session.clone());
+        })
     }
 
     fn on_ordering_update(&mut self, cx: &mut Context<Self>, window: &mut Window) {
@@ -841,7 +852,11 @@ impl Render for TableView {
                     .min_w_0()
                     .min_h_0()
                     .overflow_hidden()
-                    .child(DataTable::new(&self.state).bordered(false).small()),
+                    .child(DataTable::new(&self.state).bordered(false).small())
+                    .key_context("Table")
+                    .on_action(cx.listener(|view, _: &ApplyTableChanges, _window, cx| {
+                        view.on_apply_table_changes(cx);
+                    })),
             )
     }
 }

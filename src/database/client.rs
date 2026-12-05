@@ -3,7 +3,10 @@ use std::collections::HashMap;
 use futures::TryFutureExt;
 use serde_json::error::Category::Data;
 
-use crate::database::{result::QueryOutput, target::TableTarget};
+use crate::database::{
+    result::{Cell, CellEdit, CellValue, QueryOutput},
+    target::TableTarget,
+};
 
 use super::{
     backends::PostgresClient,
@@ -54,6 +57,11 @@ pub enum DatabaseClient {
     PostgreSql(PostgresClient),
 }
 
+pub(crate) struct RowEdit {
+    pub(crate) original_primary_key: Vec<(String, String, CellValue)>,
+    pub(crate) changes: Vec<(String, String, CellEdit)>,
+}
+
 impl DatabaseClient {
     pub async fn close(&self) {
         match self {
@@ -81,20 +89,10 @@ impl DatabaseClient {
 
     pub async fn apply_table_edits(
         &self,
-        query_output: QueryOutput,
-        table: DatabaseTable,
         target: TableTarget,
+        edits: Vec<RowEdit>,
     ) -> Result<Vec<QueryOutput>, DatabaseError> {
-        let mut changed_rows = query_output
-            .rows
-            .iter()
-            .filter(|v| v.iter().any(|cell| cell.has_new_value()))
-            .peekable();
         let mut outputs = Vec::new();
-        if changed_rows.peek().is_none() {
-            outputs.push(query_output);
-            return Ok(outputs);
-        };
         let driver_client = match self {
             DatabaseClient::PostgreSql(driver_client) => driver_client,
         };
@@ -103,42 +101,16 @@ impl DatabaseClient {
             .await
             .map_err(DatabaseError::ExecuteQuery)?;
 
-        let Some(primary_keys) = table.primary_keys() else {
-            return Err(DatabaseError::NoPrimaryKeys);
-        };
-        let Some(primary_key_indexes) = primary_keys
-            .key_columns
-            .iter()
-            .map(|key_name| {
-                query_output
-                    .columns
-                    .iter()
-                    .position(|column| column.name.as_str() == key_name.as_str())
-            })
-            .collect::<Option<Vec<usize>>>()
-        else {
-            return Err(DatabaseError::NoPrimaryKeys);
-        };
-
-        for row in changed_rows {
-            let mut set = HashMap::new();
-            for (column, cell) in query_output.columns.iter().zip(row.iter()) {
-                if let Some(new_value) = &cell.new_value {
-                    set.insert(column.name.as_str().to_string(), new_value);
-                }
-            }
-            let mut where_ = HashMap::new();
-            for (key_name, &key_ix) in primary_keys.key_columns.iter().zip(&primary_key_indexes) {
-                let cell = row.get(key_ix).ok_or(DatabaseError::NoPrimaryKeys)?;
-                where_.insert(key_name.as_str(), &cell.value);
-            }
-
+        for edit in edits {
             match driver_client
-                .update(target.clone(), where_, set, &mut transaction)
+                .update(target.clone(), edit, &mut transaction)
                 .await
             {
                 Ok(output) => outputs.push(output),
-                Err(error) => return Err(DatabaseError::ExecuteQuery(error)),
+                Err(error) => {
+                    eprintln!("Database error: {error}");
+                    return Err(DatabaseError::ExecuteQuery(error));
+                }
             }
         }
         transaction

@@ -175,6 +175,7 @@ pub(crate) struct QueryState {
     pub(crate) error_string: Option<String>,
     pub(crate) query_task: Option<Task<()>>,
     pub(crate) total_rows_task: Option<Task<()>>,
+    pub(crate) apply_table_edits_task: Option<Task<()>>,
     pub(crate) status: QueryStatus,
 }
 
@@ -190,6 +191,7 @@ impl QueryState {
             results: None,
             error_string: None,
             query_task: None,
+            apply_table_edits_task: None,
         }
     }
 
@@ -204,6 +206,7 @@ impl QueryState {
             has_next: None,
             error_string: None,
             query_task: None,
+            apply_table_edits_task: None,
         }
     }
 
@@ -487,5 +490,45 @@ impl QueryState {
             }
         }
         cx.notify();
+    }
+
+    pub(super) fn apply_table_edits(
+        &mut self,
+        cx: &mut Context<Self>,
+        session: Entity<DatabaseSession>,
+    ) {
+        let QuerySource::Table(table_query) = &self.query else {
+            return;
+        };
+        let Some(results) = &self.results else {
+            return;
+        };
+        let task = session.update(cx, |session, cx| {
+            session.apply_table_edits(cx, results, table_query.target.clone())
+        });
+        let task = match task {
+            Ok(task) => task,
+            Err(error) => {
+                self.error_string = Some(error);
+                self.status = QueryStatus::Failed;
+                cx.notify();
+                return;
+            }
+        };
+        self.apply_table_edits_task = Some(cx.spawn(async move |state, cx| {
+            let result = task.await;
+            if let Err(error) = state.update(cx, |state, cx| match result {
+                Ok(_) => {
+                    state.execute(cx, session);
+                }
+                Err(error) => {
+                    state.error_string = Some(error);
+                    state.status = QueryStatus::Failed;
+                    cx.notify();
+                }
+            }) {
+                eprintln!("failed to update query state: {error}");
+            }
+        }))
     }
 }

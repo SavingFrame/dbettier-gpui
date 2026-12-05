@@ -1,6 +1,9 @@
 use std::collections::HashMap;
 
-use crate::{database::result::QueryOutput, runtime};
+use crate::{
+    database::{DatabaseTable, client::RowEdit, result::QueryOutput, target::TableTarget},
+    runtime,
+};
 use gpui::{Context, EventEmitter, Task};
 
 use super::{
@@ -49,6 +52,30 @@ impl DatabaseSession {
 
     pub(crate) fn state(&self) -> &DatabaseSessionState {
         &self.state
+    }
+
+    fn find_table(&self, schema_name: &str, name: &str) -> Option<&DatabaseTable> {
+        let DatabaseSessionState::Connected {
+            connection: _,
+            schemas: schemas_state,
+        } = &self.state
+        else {
+            return None;
+        };
+        let LoadState::Loaded(schemas) = schemas_state else {
+            return None;
+        };
+        let Some(schema) = schemas
+            .iter()
+            .find(|schema| schema.name.as_str() == schema_name)
+        else {
+            return None;
+        };
+        let LoadState::Loaded(tables) = &schema.tables else {
+            return None;
+        };
+
+        tables.iter().find(|table| table.name.as_str() == name)
     }
 
     pub(crate) fn load_tables(&mut self, schema_name: &str, cx: &mut Context<Self>) {
@@ -174,6 +201,81 @@ impl DatabaseSession {
         let connection = connection.clone();
         Ok(runtime::spawn_result(cx, "query execution", async move {
             connection.execute_query(query).await
+        }))
+    }
+
+    pub(crate) fn apply_table_edits(
+        &self,
+        cx: &mut Context<Self>,
+        query_output: &QueryOutput,
+        target: TableTarget,
+    ) -> Result<Task<Result<Vec<QueryOutput>, String>>, String> {
+        let DatabaseSessionState::Connected { connection, .. } = &self.state else {
+            return Err("Cannot execute query: database is not connected".to_owned());
+        };
+
+        let Some(table) = self.find_table(&target.schema_name, &target.table_name) else {
+            return Err("Cannot apply table edits: cannot find table".to_owned());
+        };
+
+        let mut changed_rows = query_output.modified_rows().peekable();
+        if changed_rows.peek().is_none() {
+            return Err("No changes rows".to_owned());
+        };
+        let connection = connection.clone();
+        let table = table.clone();
+        let Some(primary_keys) = table.primary_keys() else {
+            return Err("Cannot apply table edits: table has no primary key".to_owned());
+        };
+
+        let Some(primary_key_indexes) = primary_keys
+            .key_columns
+            .iter()
+            .map(|key_name| {
+                query_output
+                    .columns
+                    .iter()
+                    .position(|column| column.name.as_str() == key_name.as_str())
+            })
+            .collect::<Option<Vec<usize>>>()
+        else {
+            return Err("Cannot apply table edits: primary key indexes".to_owned());
+        };
+
+        let mut edits: Vec<RowEdit> = Vec::new();
+        for row in changed_rows {
+            let mut changes = Vec::new();
+            for (column, cell) in query_output.columns.iter().zip(row.iter()) {
+                if let Some(new_value) = &cell.new_value {
+                    changes.push((
+                        column.name.clone(),
+                        column.column_type.clone(),
+                        new_value.clone(),
+                    ));
+                }
+            }
+
+            let mut original_primary_key = Vec::new();
+            for (key_name, &key_ix) in primary_keys.key_columns.iter().zip(&primary_key_indexes) {
+                let cell = row
+                    .get(key_ix)
+                    .ok_or_else(|| format!("Row is missing primary key column {key_name}"))?;
+                let column = query_output.columns.get(key_ix).ok_or_else(|| {
+                    format!("Result is missing metadata for primary key column {key_name}")
+                })?;
+                original_primary_key.push((
+                    key_name.clone(),
+                    column.column_type.clone(),
+                    cell.value.clone(),
+                ));
+            }
+            edits.push(RowEdit {
+                original_primary_key,
+                changes,
+            });
+        }
+        Ok(runtime::spawn_result(cx, "apply table edits", async move {
+            connection.apply_table_edits(target, edits).await
         }))
     }
 }

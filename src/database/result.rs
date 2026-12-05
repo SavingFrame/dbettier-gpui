@@ -56,6 +56,7 @@ impl fmt::Display for CellValue {
     }
 }
 
+#[derive(Clone)]
 pub(crate) enum CellEdit {
     Text(String),
     SetNull,
@@ -91,6 +92,15 @@ pub(crate) struct QueryOutput {
     pub(crate) rows: Vec<Vec<Cell>>,
     pub(crate) rows_affected: u64,
     pub(crate) elapsed: Duration,
+}
+
+impl QueryOutput {
+    pub fn modified_rows(&self) -> impl Iterator<Item = &[Cell]> {
+        self.rows
+            .iter()
+            .filter(|row| row.iter().any(|cell| cell.has_new_value()))
+            .map(Vec::as_slice)
+    }
 }
 
 #[cfg(test)]
