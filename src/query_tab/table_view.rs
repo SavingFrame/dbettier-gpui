@@ -1,3 +1,5 @@
+use std::clone;
+
 use gpui::base::input::{EditorMode, InputBaseState, InputMode};
 use gpui::component::table::{ColumnSort, TableEvent};
 use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
@@ -412,16 +414,33 @@ impl TableView {
             input.focus(window, cx);
             input.select_all(window, cx);
         });
-        let input_event_subscription =
-            cx.subscribe(&input_state, |view, state, event: &InputEvent, cx| {
+        let input_event_subscription = cx.subscribe_in(
+            &input_state,
+            window,
+            move |view, state, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
+                    view.update_cell(state.clone(), cx);
+
+                    let next_row = row.checked_add(1).filter(|&next_row| {
+                        view.query_state
+                            .read(cx)
+                            .results
+                            .as_ref()
+                            .is_some_and(|output| next_row < output.rows.len())
+                    });
+
                     view.state.update(cx, |state, cx| {
                         state.delegate_mut().cell_edit = None;
+                        state.set_selected_cell(next_row.unwrap_or(row), column, cx);
+                        if let Some(next_row) = next_row {
+                            state.scroll_to_row(next_row, cx);
+                        };
+                        state.focus_handle(cx).focus(window, cx);
                         cx.notify();
                     });
-                    view.update_cell(state, cx);
                 }
-            });
+            },
+        );
         self.state.update(cx, |state, cx| {
             state.delegate_mut().cell_edit = Some(CellEdit {
                 input_state,
