@@ -1,10 +1,13 @@
 use futures::TryStreamExt;
-use std::{collections::HashMap, time::Instant};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 use sqlx::{
     Column, Connection, Either, Executor, PgPool, Postgres, QueryBuilder, Row, SqlSafeStr,
     TypeInfo, ValueRef,
-    postgres::{PgConnection, PgRow},
+    postgres::{PgConnection, PgPoolOptions, PgRow},
     types::chrono::{DateTime, NaiveDate, NaiveDateTime, Utc},
 };
 
@@ -313,7 +316,10 @@ impl PostgresClient {
     }
 
     pub async fn new(connection_details: ConnectionDetails) -> Result<Self, sqlx::Error> {
-        let pool = PgPool::connect(&Self::details_to_uri(connection_details)).await?;
+        let pool = PgPoolOptions::new()
+            .acquire_timeout(Duration::new(5, 0))
+            .connect(&Self::details_to_uri(connection_details))
+            .await?;
         Ok(Self { pool })
     }
 
