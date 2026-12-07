@@ -1,4 +1,7 @@
-use gpui::{Context, Entity, Task};
+use gpui::{
+    Context, Entity, Task, Window,
+    component::{WindowExt, notification::NotificationType},
+};
 
 use crate::database::{
     result::{CellEdit, CellValue, QueryOutput},
@@ -6,7 +9,7 @@ use crate::database::{
     target::{SqlTarget, TableTarget},
 };
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum SortDirection {
     Ascending,
     Descending,
@@ -21,7 +24,7 @@ impl SortDirection {
     }
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub(crate) struct SortField {
     pub(crate) column_name: String,
     pub(crate) direction: SortDirection,
@@ -33,6 +36,7 @@ impl SortField {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct TableQuery {
     target: TableTarget,
     limit: Option<u64>,
@@ -140,11 +144,13 @@ impl TableQuery {
     }
 }
 
+#[derive(Debug)]
 pub(crate) struct SqlQuery {
     sql: String,
     target: SqlTarget,
 }
 
+#[derive(Debug)]
 pub(crate) enum QuerySource {
     Sql(SqlQuery),
     // Other things like filters, pagination, etc
@@ -492,37 +498,43 @@ impl QueryState {
         cx.notify();
     }
 
-    pub(super) fn apply_table_edits(
+    pub(super) fn apply_table_changes(
         &mut self,
+        window: &mut Window,
         cx: &mut Context<Self>,
         session: Entity<DatabaseSession>,
         pending_rows: Vec<Vec<Option<CellEdit>>>, // Create new row
     ) {
+        eprintln!("{:#?}", &self.query);
         let QuerySource::Table(table_query) = &self.query else {
+            eprintln!("Cannot apply table changes. This query is not QuerySource::Table");
             return;
         };
         let Some(results) = &self.results else {
+            eprintln!("Cannot apply table changes, results is None");
             return;
         };
         let task = session.update(cx, |session, cx| {
-            session.apply_table_edits(cx, results, pending_rows, table_query.target.clone())
+            session.apply_table_changes(cx, results, pending_rows, table_query.target.clone())
         });
         let task = match task {
             Ok(task) => task,
             Err(error) => {
-                self.error_string = Some(error);
+                self.error_string = Some(error.clone());
                 self.status = QueryStatus::Failed;
+                window.push_notification((NotificationType::Error, error), cx);
                 cx.notify();
                 return;
             }
         };
-        self.apply_table_edits_task = Some(cx.spawn(async move |state, cx| {
+        self.apply_table_edits_task = Some(cx.spawn_in(window, async move |state, cx| {
             let result = task.await;
-            if let Err(error) = state.update(cx, |state, cx| match result {
+            if let Err(error) = state.update_in(cx, |state, window, cx| match result {
                 Ok(_) => {
                     state.execute(cx, session);
                 }
                 Err(error) => {
+                    window.push_notification((NotificationType::Error, error.clone()), cx);
                     state.error_string = Some(error);
                     state.status = QueryStatus::Failed;
                     cx.notify();

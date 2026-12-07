@@ -1,4 +1,5 @@
 use futures::TryStreamExt;
+use gpui::accesskit::ActionData::Value;
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
@@ -14,7 +15,7 @@ use sqlx::{
 use crate::database::{
     ConstraintType, DatabaseSchema, DatabaseTable, LoadState, TableColumn, TableConstraint,
     TableIndex,
-    client::{ConnectionDetails, RowEdit},
+    client::{ConnectionDetails, RowEdit, RowInsert},
     result::{Cell, CellEdit, CellValue, QueryOutput, ResultColumn},
     target::TableTarget,
 };
@@ -216,6 +217,43 @@ impl PostgresClient {
         &self,
     ) -> Result<sqlx::Transaction<'static, sqlx::Postgres>, sqlx::Error> {
         self.pool.begin().await
+    }
+
+    pub async fn insert(
+        &self,
+        target: TableTarget,
+        insert: RowInsert,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> Result<QueryOutput, sqlx::Error> {
+        let table_name = target.table_name.clone();
+        let schema_name = target.schema_name.clone();
+        let from_clause = format!("\"{schema_name}\".\"{table_name}\"",);
+        let mut query_builder: QueryBuilder<Postgres> = QueryBuilder::new("INSERT INTO ");
+        query_builder.push(format!("{from_clause} ("));
+        let mut columns = query_builder.separated(", ");
+        for (column, _) in insert.columns.clone() {
+            columns.push(column);
+        }
+        query_builder.push(") VALUES (");
+        let mut values = query_builder.separated(", ");
+        for (value, (_, column_type)) in insert.changes.iter().zip(insert.columns) {
+            match value {
+                Some(CellEdit::Text(value)) => {
+                    values
+                        .push_bind(value.as_str())
+                        .push_unseparated(format!("::{column_type}"));
+                }
+                Some(CellEdit::SetNull) => {
+                    values.push("NULL");
+                }
+                None => {
+                    values.push("DEFAULT");
+                }
+            };
+        }
+        query_builder.push(")");
+        self.execute_on(&mut *transaction, query_builder.build())
+            .await
     }
 
     pub async fn update(

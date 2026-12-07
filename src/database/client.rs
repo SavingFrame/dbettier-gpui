@@ -62,6 +62,11 @@ pub(crate) struct RowEdit {
     pub(crate) changes: Vec<(String, String, CellEdit)>,
 }
 
+pub(crate) struct RowInsert {
+    pub(crate) columns: Vec<(String, String)>,
+    pub(crate) changes: Vec<Option<CellEdit>>, // column type, value
+}
+
 impl DatabaseClient {
     pub async fn close(&self) {
         match self {
@@ -87,10 +92,11 @@ impl DatabaseClient {
         }
     }
 
-    pub async fn apply_table_edits(
+    pub async fn apply_table_changes(
         &self,
         target: TableTarget,
         edits: Vec<RowEdit>,
+        inserts: Vec<RowInsert>,
     ) -> Result<Vec<QueryOutput>, DatabaseError> {
         let mut outputs = Vec::new();
         let driver_client = match self {
@@ -104,6 +110,19 @@ impl DatabaseClient {
         for edit in edits {
             match driver_client
                 .update(target.clone(), edit, &mut transaction)
+                .await
+            {
+                Ok(output) => outputs.push(output),
+                Err(error) => {
+                    eprintln!("Database error: {error}");
+                    return Err(DatabaseError::ExecuteQuery(error));
+                }
+            }
+        }
+
+        for insert in inserts {
+            match driver_client
+                .insert(target.clone(), insert, &mut transaction)
                 .await
             {
                 Ok(output) => outputs.push(output),

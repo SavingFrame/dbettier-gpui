@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::{
     database::{
         DatabaseTable,
-        client::RowEdit,
+        client::{RowEdit, RowInsert},
         result::{CellEdit, QueryOutput},
         target::TableTarget,
     },
@@ -209,7 +209,7 @@ impl DatabaseSession {
         }))
     }
 
-    pub(crate) fn apply_table_edits(
+    pub(crate) fn apply_table_changes(
         &self,
         cx: &mut Context<Self>,
         query_output: &QueryOutput,
@@ -217,20 +217,48 @@ impl DatabaseSession {
         target: TableTarget,
     ) -> Result<Task<Result<Vec<QueryOutput>, String>>, String> {
         let DatabaseSessionState::Connected { connection, .. } = &self.state else {
+            eprintln!("Cannot execute query: database is not connected");
             return Err("Cannot execute query: database is not connected".to_owned());
         };
 
+        let connection = connection.clone();
+        let edits = self.get_row_edits(query_output, target.clone())?;
+        let mut inserts: Vec<RowInsert> = Vec::new();
+        let insert_columns: Vec<(String, String)> = query_output
+            .columns
+            .iter()
+            .map(|column| (column.name.clone(), column.column_type.clone()))
+            .collect();
+        for row in pending_rows {
+            let mut changes: Vec<Option<CellEdit>> = Vec::new();
+            for cell in row {
+                changes.push(cell);
+            }
+            inserts.push(RowInsert {
+                columns: insert_columns.clone(),
+                changes,
+            })
+        }
+        eprintln!("inserts {}", inserts.len());
+        Ok(runtime::spawn_result(cx, "apply table edits", async move {
+            connection.apply_table_changes(target, edits, inserts).await
+        }))
+    }
+
+    fn get_row_edits(
+        &self,
+        query_output: &QueryOutput,
+        target: TableTarget,
+    ) -> Result<Vec<RowEdit>, String> {
         let Some(table) = self.find_table(&target.schema_name, &target.table_name) else {
+            eprintln!("Cannot apply table edits: cannot find table");
             return Err("Cannot apply table edits: cannot find table".to_owned());
         };
+        let changed_rows = query_output.modified_rows().peekable();
 
-        let mut changed_rows = query_output.modified_rows().peekable();
-        if changed_rows.peek().is_none() {
-            return Err("No changes rows".to_owned());
-        };
-        let connection = connection.clone();
         let table = table.clone();
         let Some(primary_keys) = table.primary_keys() else {
+            eprintln!("Cannot apply table edits: table has no primary key");
             return Err("Cannot apply table edits: table has no primary key".to_owned());
         };
 
@@ -245,6 +273,7 @@ impl DatabaseSession {
             })
             .collect::<Option<Vec<usize>>>()
         else {
+            eprintln!("Cannot apply table edits: primary key indexes");
             return Err("Cannot apply table edits: primary key indexes".to_owned());
         };
 
@@ -280,8 +309,6 @@ impl DatabaseSession {
                 changes,
             });
         }
-        Ok(runtime::spawn_result(cx, "apply table edits", async move {
-            connection.apply_table_edits(target, edits).await
-        }))
+        Ok(edits)
     }
 }

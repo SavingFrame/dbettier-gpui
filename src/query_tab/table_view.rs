@@ -1,5 +1,3 @@
-use std::clone;
-
 use gpui::base::input::{EditorMode, InputBaseState, InputMode};
 use gpui::component::table::{ColumnSort, TableEvent};
 use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
@@ -567,15 +565,16 @@ impl TableView {
             if columns_changes {
                 state.refresh(cx);
             }
+            state.delegate_mut().pending_rows = Vec::new();
             cx.notify();
         });
         cx.notify();
     }
 
-    fn on_apply_table_changes(&mut self, cx: &mut Context<Self>) {
+    fn on_apply_table_changes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.query_state.update(cx, |state, cx| {
             let pending_rows = self.state.read(cx).delegate().pending_rows.clone();
-            state.apply_table_edits(cx, self.session.clone(), pending_rows);
+            state.apply_table_changes(window, cx, self.session.clone(), pending_rows);
         })
     }
 
@@ -937,8 +936,8 @@ impl Render for TableView {
                     .overflow_hidden()
                     .child(DataTable::new(&self.state).bordered(false).small())
                     .key_context("Table")
-                    .on_action(cx.listener(|view, _: &ApplyTableChanges, _window, cx| {
-                        view.on_apply_table_changes(cx);
+                    .on_action(cx.listener(|view, _: &ApplyTableChanges, window, cx| {
+                        view.on_apply_table_changes(window, cx);
                     })),
             )
     }

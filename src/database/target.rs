@@ -1,11 +1,11 @@
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct TableTarget {
     pub(crate) profile_id: String,
     pub(crate) schema_name: String,
     pub(crate) table_name: String,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct SqlTarget {
     pub(crate) profile_id: String,
     pub(crate) schema_name: Option<String>,
