@@ -15,10 +15,11 @@ use gpui_kit::component::{
 };
 
 use super::query::{QuerySource, QueryState, QueryStatus, SortDirection, SortField};
+use crate::database::result::CellEdit as CellValueEdit;
 use crate::database::session::DatabaseSession;
 use crate::query_tab::{ApplyTableChanges, CancelCellEdit};
 
-struct CellEdit {
+struct CellEditor {
     input_state: Entity<InputState>,
     cell: (usize, usize),
     _input_event_subscription: Subscription,
@@ -27,7 +28,8 @@ struct ResultsTable {
     query_state: Entity<QueryState>,
     session: Entity<DatabaseSession>,
 
-    cell_edit: Option<CellEdit>,
+    pending_rows: Vec<Vec<Option<CellValueEdit>>>,
+    cell_edit: Option<CellEditor>,
 }
 
 impl ResultsTable {
@@ -35,6 +37,7 @@ impl ResultsTable {
         Self {
             query_state,
             session,
+            pending_rows: Vec::new(),
             cell_edit: None,
         }
     }
@@ -54,7 +57,7 @@ impl TableDelegate for ResultsTable {
             .read(cx)
             .results
             .as_ref()
-            .map_or(0, |output| output.rows.len())
+            .map_or(0, |output| output.rows.len() + self.pending_rows.len())
     }
 
     fn column(&self, column_index: usize, cx: &App) -> Column {
@@ -183,33 +186,34 @@ impl TableDelegate for ResultsTable {
                 .into_any_element();
         }
 
-        if let Some(cell) = self
-            .query_state
-            .read(cx)
-            .results
-            .as_ref()
+        let results = self.query_state.read(cx).results.as_ref();
+        let results_row_count = results.map_or(0, |results| results.rows.len());
+        let (text, is_modified) = if let Some(cell) = results
             .and_then(|output| output.rows.get(row_index))
             .and_then(|row| row.get(column_index))
         {
-            div()
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .when(cell.has_new_value(), |div| {
-                    div.bg(cx.theme().warning).opacity(0.18)
-                })
-                .text_color(cx.theme().foreground)
-                .child(cell.display_text())
-                .into_any_element()
+            (cell.display_text(), cell.has_new_value())
+        } else if let Some(pending_row_index) = row_index.checked_sub(results_row_count)
+            && let Some(row) = self.pending_rows.get(pending_row_index)
+            && let Some(cell) = row.get(column_index)
+        {
+            match cell {
+                Some(CellValueEdit::Text(text)) => (text.clone(), true),
+                Some(CellValueEdit::SetNull) => ("NULL".to_owned(), true),
+                None => (String::new(), true),
+            }
         } else {
-            div()
-                .w_full()
-                .min_w_0()
-                .truncate()
-                .text_color(cx.theme().foreground)
-                .child("Missing cell.".to_owned())
-                .into_any_element()
-        }
+            (("Missing cell").to_owned(), false)
+        };
+
+        div()
+            .w_full()
+            .min_w_0()
+            .truncate()
+            .when(is_modified, |div| div.bg(cx.theme().warning).opacity(0.18))
+            .text_color(cx.theme().foreground)
+            .child(text)
+            .into_any_element()
     }
 
     fn perform_sort(
@@ -384,17 +388,41 @@ impl TableView {
         window: &mut Window,
     ) {
         let Some(data_column) = column.checked_sub(1) else {
+            eprint!("no data column");
             return;
         };
-        let Some(value) = self
+
+        let results_row_count = self
             .query_state
             .read(cx)
             .results
             .as_ref()
-            .and_then(|output| output.rows.get(row))
-            .and_then(|cells| cells.get(data_column))
-            .map(|cell| cell.display_text())
-        else {
+            .map_or(0, |results| results.rows.len());
+        let value = if row < results_row_count {
+            self.query_state
+                .read(cx)
+                .results
+                .as_ref()
+                .and_then(|output| output.rows.get(row))
+                .and_then(|cells| cells.get(data_column))
+                .map(|cell| cell.display_text())
+        } else {
+            row.checked_sub(results_row_count)
+                .and_then(|pending_row_index| {
+                    self.state
+                        .read(cx)
+                        .delegate()
+                        .pending_rows
+                        .get(pending_row_index)
+                        .and_then(|pending_row| pending_row.get(data_column))
+                        .map(|slot| {
+                            slot.as_ref()
+                                .map(|cell| cell.display_text())
+                                .unwrap_or_default()
+                        })
+                })
+        };
+        let Some(value) = value else {
             return;
         };
 
@@ -442,7 +470,7 @@ impl TableView {
             },
         );
         self.state.update(cx, |state, cx| {
-            state.delegate_mut().cell_edit = Some(CellEdit {
+            state.delegate_mut().cell_edit = Some(CellEditor {
                 input_state,
                 cell: (row, data_column),
                 _input_event_subscription: input_event_subscription,
@@ -463,18 +491,38 @@ impl TableView {
         else {
             return;
         };
-        self.query_state.update(cx, |query_state, _| {
-            let cell = query_state
-                .results
-                .as_mut()
-                .and_then(|output| output.rows.get_mut(row))
-                .and_then(|cells| cells.get_mut(column));
-            if let Some(cell) = cell
-                && cell.value.to_string() != value
-            {
-                cell.new_value = Some(crate::database::result::CellEdit::Text(value));
-            }
-        });
+        let results_row_count = self
+            .query_state
+            .read(cx)
+            .results
+            .as_ref()
+            .map_or(0, |results| results.rows.len());
+        if row < results_row_count {
+            self.query_state.update(cx, |query_state, cx| {
+                if let Some(cell) = query_state
+                    .results
+                    .as_mut()
+                    .and_then(|output| output.rows.get_mut(row))
+                    .and_then(|row| row.get_mut(column))
+                    && cell.value.to_string() != value
+                {
+                    cell.new_value = Some(crate::database::result::CellEdit::Text(value));
+                    cx.notify();
+                };
+            })
+        } else if let Some(pending_row_index) = row.checked_sub(results_row_count) {
+            self.state.update(cx, |state, cx| {
+                if let Some(cell) = state
+                    .delegate_mut()
+                    .pending_rows
+                    .get_mut(pending_row_index)
+                    .and_then(|pending_row| pending_row.get_mut(column))
+                {
+                    *cell = Some(crate::database::result::CellEdit::Text(value));
+                    cx.notify();
+                }
+            })
+        }
     }
 
     fn on_table_click_cell(
@@ -525,11 +573,9 @@ impl TableView {
     }
 
     fn on_apply_table_changes(&mut self, cx: &mut Context<Self>) {
-        // let Some(results) = self.query_state.read(cx).results.as_ref() else {
-        //     return;
-        // };
         self.query_state.update(cx, |state, cx| {
-            state.apply_table_edits(cx, self.session.clone());
+            let pending_rows = self.state.read(cx).delegate().pending_rows.clone();
+            state.apply_table_edits(cx, self.session.clone(), pending_rows);
         })
     }
 
@@ -540,6 +586,22 @@ impl TableView {
         };
         self.ordering_input.update(cx, |input, cx| {
             input.set_value(ordering, window, cx);
+        })
+    }
+
+    fn on_add_row_button(&mut self, cx: &mut Context<Self>) {
+        let columns_count = self
+            .query_state
+            .read(cx)
+            .results
+            .as_ref()
+            .map_or(0, |output| output.columns.len());
+        self.state.update(cx, |state, cx| {
+            state
+                .delegate_mut()
+                .pending_rows
+                .push(vec![None; columns_count]);
+            cx.notify();
         })
     }
 
@@ -803,7 +865,9 @@ impl Render for TableView {
                             .gap_1()
                             .child(
                                 Self::toolbar_button("add-row", "Row", IconName::Plus, "Add a row")
-                                    .disabled(disabled),
+                                    .on_click(cx.listener(|view, _, _, cx| {
+                                        view.on_add_row_button(cx);
+                                    })),
                             )
                             .child(
                                 Self::toolbar_button(

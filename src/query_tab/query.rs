@@ -1,7 +1,7 @@
 use gpui::{Context, Entity, Task};
 
 use crate::database::{
-    result::{CellValue, QueryOutput},
+    result::{CellEdit, CellValue, QueryOutput},
     session::DatabaseSession,
     target::{SqlTarget, TableTarget},
 };
@@ -496,6 +496,7 @@ impl QueryState {
         &mut self,
         cx: &mut Context<Self>,
         session: Entity<DatabaseSession>,
+        pending_rows: Vec<Vec<Option<CellEdit>>>, // Create new row
     ) {
         let QuerySource::Table(table_query) = &self.query else {
             return;
@@ -504,7 +505,7 @@ impl QueryState {
             return;
         };
         let task = session.update(cx, |session, cx| {
-            session.apply_table_edits(cx, results, table_query.target.clone())
+            session.apply_table_edits(cx, results, pending_rows, table_query.target.clone())
         });
         let task = match task {
             Ok(task) => task,

@@ -62,6 +62,15 @@ pub(crate) enum CellEdit {
     SetNull,
 }
 
+impl CellEdit {
+    pub fn display_text(&self) -> String {
+        match self {
+            Self::Text(text) => text.clone(),
+            Self::SetNull => "NULL".to_owned(),
+        }
+    }
+}
+
 pub(crate) struct Cell {
     pub(crate) value: CellValue,
     pub(crate) new_value: Option<CellEdit>,

@@ -1,7 +1,12 @@
 use std::collections::HashMap;
 
 use crate::{
-    database::{DatabaseTable, client::RowEdit, result::QueryOutput, target::TableTarget},
+    database::{
+        DatabaseTable,
+        client::RowEdit,
+        result::{CellEdit, QueryOutput},
+        target::TableTarget,
+    },
     runtime,
 };
 use gpui::{Context, EventEmitter, Task};
@@ -208,6 +213,7 @@ impl DatabaseSession {
         &self,
         cx: &mut Context<Self>,
         query_output: &QueryOutput,
+        pending_rows: Vec<Vec<Option<CellEdit>>>, // Create new row
         target: TableTarget,
     ) -> Result<Task<Result<Vec<QueryOutput>, String>>, String> {
         let DatabaseSessionState::Connected { connection, .. } = &self.state else {
