@@ -13,7 +13,7 @@ use gpui_kit::{
 };
 
 use super::query::{QueryState, QueryStatus};
-use crate::database::session::DatabaseSession;
+use crate::{database::session::DatabaseSession, query_tab::query::QuerySource};
 
 pub(crate) struct QueryEditor {
     editor: Entity<EditorState>,
@@ -88,7 +88,10 @@ impl Panel for QueryEditor {
 
 impl Render for QueryEditor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let running = matches!(self.query_state.read(cx).status, QueryStatus::Running);
+        let query_state = self.query_state.read(cx);
+        let running = matches!(query_state.status, QueryStatus::Running);
+
+        let readonly = matches!(query_state.query, QuerySource::Table(_));
         div()
             .size_full()
             .flex()
@@ -125,11 +128,13 @@ impl Render for QueryEditor {
                     ),
             )
             .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .overflow_hidden()
-                    .child(Editor::new(&self.editor).h_full().bordered(false)),
+                div().flex_1().min_h_0().overflow_hidden().child(
+                    Editor::new(&self.editor)
+                        .readonly(readonly)
+                        .disabled(readonly)
+                        .h_full()
+                        .bordered(false),
+                ),
             )
     }
 }
