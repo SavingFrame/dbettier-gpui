@@ -1,12 +1,15 @@
 use gpui::{
-    Context, Entity, Task, Window,
+    Context, Entity, SharedString, Task, Window,
     component::{WindowExt, notification::NotificationType},
 };
 
-use crate::database::{
-    result::{CellEdit, CellValue, QueryOutput},
-    session::DatabaseSession,
-    target::{SqlTarget, TableTarget},
+use crate::{
+    activity_log::{ActivityKind, ActivityLogEntry, ActivityLogStore},
+    database::{
+        result::{CellEdit, CellValue, QueryOutput},
+        session::DatabaseSession,
+        target::{SqlTarget, TableTarget},
+    },
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -424,7 +427,7 @@ impl QueryState {
         self.error_string = None;
         self.status = QueryStatus::Running;
         let sql = self.query.sql();
-        let task = session.update(cx, |session, cx| session.execute_query(cx, sql));
+        let task = session.update(cx, |session, cx| session.execute_query(cx, sql.clone()));
         match task {
             Ok(task) => {
                 self.query_task = Some(cx.spawn(async move |state, cx| {
@@ -477,6 +480,15 @@ impl QueryState {
                                 }
                                 state.results = Some(output);
                                 state.status = QueryStatus::Succeeded;
+                                ActivityLogStore::global(cx).update(cx, |store, cx| {
+                                    store.push(
+                                        ActivityLogEntry::new(
+                                            SharedString::new(sql),
+                                            ActivityKind::Query,
+                                        ),
+                                        cx,
+                                    );
+                                })
                             }
                             Err(error) => {
                                 eprintln!("failed to execute query: {error}");

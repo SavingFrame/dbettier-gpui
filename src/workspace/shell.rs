@@ -7,6 +7,7 @@ use gpui_kit::component::{
 
 use super::status_bar::StatusBar;
 use crate::{
+    activity_log::ActivityLog,
     database::{
         profile_store::DatabaseProfileStore, session::DatabaseSessionEvent,
         session_store::DatabaseSessionStore, target::Target,
@@ -77,11 +78,16 @@ impl Workspace {
         skin.set_panel_style(PanelStyle::TabBar, cx);
         skin.set_close_button_visible(true, cx);
         let left = DockLayout::tabs().panel_view(panel_handle(database_explorer), cx);
+        let activity_log = cx.new(|cx| ActivityLog::new(window, cx));
+        let bottom = DockLayout::tabs().panel_view(panel_handle(activity_log), cx);
         dock_area.update(cx, |area, cx| {
             area.set_center(DockLayout::tabs(), window, cx);
             area.set_dock(DockPlacement::Left, left, window, cx);
             area.set_dock_size(DockPlacement::Left, px(280.), window, cx);
             area.set_dock_collapsible(DockPlacement::Left, true, window, cx);
+            area.set_dock(DockPlacement::Bottom, bottom, window, cx);
+            area.set_dock_size(DockPlacement::Bottom, px(200.), window, cx);
+            area.set_dock_collapsible(DockPlacement::Bottom, true, window, cx);
         });
 
         Self {

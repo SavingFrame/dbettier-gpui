@@ -2,6 +2,7 @@
 
 extern crate gpui_kit as gpui;
 
+mod activity_log;
 mod app;
 mod assets;
 mod connection_editor;

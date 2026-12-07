@@ -6,6 +6,7 @@ use gpui_kit::{
 };
 
 use crate::{
+    activity_log::{self, ActivityLogStore},
     assets::Assets,
     database::{
         profile_storage::FileDatabaseStorage, profile_store::DatabaseProfileStore,
@@ -47,6 +48,9 @@ pub(crate) fn run() {
 
             let session_store = cx.new(|_| DatabaseSessionStore::new());
             DatabaseSessionStore::set_global(session_store, cx);
+
+            let activity_log_store = cx.new(|_| ActivityLogStore::new());
+            ActivityLogStore::set_global(activity_log_store, cx);
 
             let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
             let window = open_window(
