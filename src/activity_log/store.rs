@@ -3,9 +3,12 @@ use gpui::{
     component::{ActiveTheme, Rope, highlighter::SyntaxHighlighter},
 };
 
-use crate::activity_log::{
-    LogValue,
-    log::{ActivityLogEntry, SqlLog},
+use crate::{
+    activity_log::{
+        LogValue,
+        log::{ActivityLogEntry, SqlLog},
+    },
+    database::result::QueryOutput,
 };
 
 struct GlobalActivityLogStore(Entity<ActivityLogStore>);
@@ -41,17 +44,31 @@ impl ActivityLogStore {
         cx.emit(ActivityLogEntryAdded);
     }
 
-    pub(crate) fn push_sql(&mut self, sql: SharedString, cx: &mut Context<Self>) {
+    pub(crate) fn push_sql(
+        &mut self,
+        sql: SharedString,
+        query_output: Option<&QueryOutput>,
+        cx: &mut Context<Self>,
+    ) {
         let rope = Rope::from_str(&sql);
         let theme = cx.theme().highlight_theme.clone();
 
         self.highlighter.update(None, &rope, None);
         let range = 0..sql.len();
         let styles = self.highlighter.styles(&range, &*theme);
+        let text = match query_output {
+            Some(query_output) => SharedString::new(format!(
+                "{} - executed in {}s, {} rows affected",
+                sql,
+                query_output.elapsed.as_secs_f64(),
+                query_output.rows_affected.clone(),
+            )),
+            None => sql,
+        };
 
         self.entries
             .push(ActivityLogEntry::new(LogValue::Query(SqlLog {
-                sql: SharedString::new(sql),
+                sql: SharedString::new(text),
                 highlighter: styles,
             })));
         cx.emit(ActivityLogEntryAdded);

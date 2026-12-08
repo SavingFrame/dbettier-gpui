@@ -71,6 +71,7 @@ impl CellEdit {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Cell {
     pub(crate) value: CellValue,
     pub(crate) new_value: Option<CellEdit>,
@@ -96,6 +97,7 @@ pub(crate) struct ResultColumn {
     pub(crate) column_type: String,
 }
 
+#[derive(Clone)]
 pub(crate) struct QueryOutput {
     pub(crate) columns: Vec<ResultColumn>,
     pub(crate) rows: Vec<Vec<Cell>>,

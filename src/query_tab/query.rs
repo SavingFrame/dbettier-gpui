@@ -478,10 +478,11 @@ impl QueryState {
                                         QuerySource::Table(_) => {}
                                     }
                                 }
+                                let query_output = Some(&output.clone());
                                 state.results = Some(output);
                                 state.status = QueryStatus::Succeeded;
                                 ActivityLogStore::global(cx).update(cx, |store, cx| {
-                                    store.push_sql(SharedString::new(sql), cx);
+                                    store.push_sql(SharedString::new(sql), query_output, cx);
                                 })
                             }
                             Err(error) => {
