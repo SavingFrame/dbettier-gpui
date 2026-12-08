@@ -1,6 +1,12 @@
-use gpui::{App, Context, Entity, EventEmitter, Global};
+use gpui::{
+    App, Context, Entity, EventEmitter, Global, SharedString,
+    component::{ActiveTheme, Rope, highlighter::SyntaxHighlighter},
+};
 
-use crate::activity_log::log::ActivityLogEntry;
+use crate::activity_log::{
+    LogValue,
+    log::{ActivityLogEntry, SqlLog},
+};
 
 struct GlobalActivityLogStore(Entity<ActivityLogStore>);
 
@@ -9,6 +15,7 @@ impl Global for GlobalActivityLogStore {}
 pub(crate) struct ActivityLogEntryAdded;
 pub struct ActivityLogStore {
     pub(crate) entries: Vec<ActivityLogEntry>,
+    highlighter: SyntaxHighlighter,
 }
 
 impl EventEmitter<ActivityLogEntryAdded> for ActivityLogStore {}
@@ -17,6 +24,7 @@ impl ActivityLogStore {
     pub(crate) fn new() -> Self {
         Self {
             entries: Vec::new(),
+            highlighter: SyntaxHighlighter::new("sql"),
         }
     }
 
@@ -30,6 +38,22 @@ impl ActivityLogStore {
 
     pub(crate) fn push(&mut self, entry: ActivityLogEntry, cx: &mut Context<Self>) {
         self.entries.push(entry);
+        cx.emit(ActivityLogEntryAdded);
+    }
+
+    pub(crate) fn push_sql(&mut self, sql: SharedString, cx: &mut Context<Self>) {
+        let rope = Rope::from_str(&sql);
+        let theme = cx.theme().highlight_theme.clone();
+
+        self.highlighter.update(None, &rope, None);
+        let range = 0..sql.len();
+        let styles = self.highlighter.styles(&range, &*theme);
+
+        self.entries
+            .push(ActivityLogEntry::new(LogValue::Query(SqlLog {
+                sql: SharedString::new(sql),
+                highlighter: styles,
+            })));
         cx.emit(ActivityLogEntryAdded);
     }
 }

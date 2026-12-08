@@ -1,7 +1,16 @@
+use std::ops::Range;
+
 use chrono::{DateTime, Local};
 use gpui::{
-    App, Context, Entity, EventEmitter, FocusHandle, Focusable, SharedString, StyleRefinement,
-    Subscription, Window, div, prelude::*, px,
+    App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, SharedString,
+    StyleRefinement, StyledText, Subscription, Window,
+    component::{
+        Rope,
+        highlighter::{HighlightTheme, SyntaxHighlighter},
+    },
+    div,
+    prelude::*,
+    px,
 };
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _,
@@ -17,33 +26,39 @@ use crate::activity_log::store::{ActivityLogEntryAdded, ActivityLogStore};
 const TIMESTAMP_WIDTH: f32 = 64.;
 const KIND_WIDTH: f32 = 64.;
 
-#[derive(Clone, Copy)]
-pub enum ActivityKind {
-    Query,
-    Success,
-    Info,
-    Warning,
-    Error,
+#[derive(Clone)]
+pub struct SqlLog {
+    pub sql: SharedString,
+    pub highlighter: Vec<(Range<usize>, HighlightStyle)>,
 }
 
-impl ActivityKind {
-    fn label(self) -> &'static str {
+#[derive(Clone)]
+pub enum LogValue {
+    Query(SqlLog),
+    Success(SharedString),
+    Info(SharedString),
+    Warning(SharedString),
+    Error(SharedString),
+}
+
+impl LogValue {
+    fn label(&self) -> &'static str {
         match self {
-            Self::Query => "SQL",
-            Self::Success => "OK",
-            Self::Info => "INFO",
-            Self::Warning => "WARN",
-            Self::Error => "ERROR",
+            Self::Query(_) => "SQL",
+            Self::Success(_) => "OK",
+            Self::Info(_) => "INFO",
+            Self::Warning(_) => "WARN",
+            Self::Error(_) => "ERROR",
         }
     }
 
-    fn tag(self) -> Tag {
+    fn tag(&self) -> Tag {
         match self {
-            Self::Query => Tag::info(),
-            Self::Success => Tag::success(),
-            Self::Info => Tag::secondary(),
-            Self::Warning => Tag::warning(),
-            Self::Error => Tag::danger(),
+            Self::Query(_) => Tag::info(),
+            Self::Success(_) => Tag::success(),
+            Self::Info(_) => Tag::secondary(),
+            Self::Warning(_) => Tag::warning(),
+            Self::Error(_) => Tag::danger(),
         }
     }
 }
@@ -51,17 +66,15 @@ impl ActivityKind {
 #[derive(Clone)]
 pub struct ActivityLogEntry {
     pub timestamp: SharedString,
-    pub text: SharedString,
-    pub kind: ActivityKind,
+    pub value: LogValue,
 }
 
 impl ActivityLogEntry {
-    pub fn new(text: SharedString, kind: ActivityKind) -> Self {
+    pub fn new(value: LogValue) -> Self {
         let now: DateTime<Local> = Local::now();
         Self {
             timestamp: SharedString::new(now.format("%H:%M:%S").to_string()),
-            text,
-            kind,
+            value,
         }
     }
 }
@@ -96,10 +109,17 @@ impl ActivityLog {
 fn render_entry(entry: &ActivityLogEntry, cx: &App) -> impl IntoElement + use<> {
     let theme = cx.theme();
     let hover_background = theme.muted;
-    let message_color = match entry.kind {
-        ActivityKind::Error => theme.danger,
-        ActivityKind::Warning => theme.warning,
-        ActivityKind::Query | ActivityKind::Success | ActivityKind::Info => theme.foreground,
+    let (message_color, text, highlighter) = match entry.value.clone() {
+        LogValue::Error(text) => (theme.danger, text, None),
+        LogValue::Warning(text) => (theme.warning, text, None),
+        LogValue::Success(text) | LogValue::Info(text) => (theme.foreground, text, None),
+        LogValue::Query(sql_log) => (theme.foreground, sql_log.sql, Some(sql_log.highlighter)),
+    };
+    let text = match highlighter {
+        Some(highlighter) => StyledText::new(text)
+            .with_highlights(highlighter)
+            .into_any_element(),
+        None => text.into_any_element(),
     };
 
     h_flex()
@@ -121,17 +141,21 @@ fn render_entry(entry: &ActivityLogEntry, cx: &App) -> impl IntoElement + use<> 
                 .child(entry.timestamp.clone()),
         )
         .child(
-            div()
-                .flex_none()
-                .w(px(KIND_WIDTH))
-                .child(entry.kind.tag().small().outline().child(entry.kind.label())),
+            div().flex_none().w(px(KIND_WIDTH)).child(
+                entry
+                    .value
+                    .tag()
+                    .small()
+                    .outline()
+                    .child(entry.value.label()),
+            ),
         )
         .child(
             div()
                 .flex_1()
                 .min_w_0()
                 .text_color(message_color)
-                .child(entry.text.clone()),
+                .child(text),
         )
 }
 

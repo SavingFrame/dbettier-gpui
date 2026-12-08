@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::{
-    activity_log::{ActivityKind, ActivityLogEntry, ActivityLogStore},
+    activity_log::{ActivityLogEntry, ActivityLogStore, LogValue},
     database::{
         result::{CellEdit, CellValue, QueryOutput},
         session::DatabaseSession,
@@ -481,13 +481,7 @@ impl QueryState {
                                 state.results = Some(output);
                                 state.status = QueryStatus::Succeeded;
                                 ActivityLogStore::global(cx).update(cx, |store, cx| {
-                                    store.push(
-                                        ActivityLogEntry::new(
-                                            SharedString::new(sql),
-                                            ActivityKind::Query,
-                                        ),
-                                        cx,
-                                    );
+                                    store.push_sql(SharedString::new(sql), cx);
                                 })
                             }
                             Err(error) => {
