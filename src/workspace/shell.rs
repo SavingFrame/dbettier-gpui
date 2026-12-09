@@ -63,14 +63,7 @@ impl Workspace {
                     workspace.open_table(target, window, cx)
                 }
                 DatabaseExplorerEvent::EditConnection(profile) => {
-                    if let Err(error) = crate::connection_editor::open(profile.as_ref(), cx) {
-                        window.push_notification(
-                            Notification::error(format!(
-                                "Could not open connection editor: {error}"
-                            )),
-                            cx,
-                        );
-                    }
+                    crate::connection_editor::open(profile.clone(), cx);
                 }
             },
         );

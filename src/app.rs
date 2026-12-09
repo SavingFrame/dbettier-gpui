@@ -1,4 +1,4 @@
-use gpui::{App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext, Bounds, TaskExt, WindowBounds, WindowOptions, px, size};
 use gpui_kit::{
     application,
     component::{Theme, ThemeMode},
@@ -53,19 +53,15 @@ pub(crate) fn run() {
             ActivityLogStore::set_global(activity_log_store, cx);
 
             let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
-            let window = open_window(
+            open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     ..Default::default()
                 },
                 cx,
                 |window, cx| cx.new(|cx| Workspace::new(window, cx)),
-            );
-
-            if let Err(error) = window {
-                eprintln!("failed to open dbettier window: {error}");
-                return;
-            }
+            )
+            .detach_and_log_err(cx);
 
             cx.activate(true);
         });
