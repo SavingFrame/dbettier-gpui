@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use gpui::base::input::{EditorMode, InputBaseState, InputMode};
 use gpui::component::table::{ColumnSort, TableEvent};
 use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
@@ -28,6 +30,7 @@ struct ResultsTable {
 
     pending_rows: Vec<Vec<Option<CellValueEdit>>>,
     cell_edit: Option<CellEditor>,
+    selection: Option<(RangeInclusive<usize>, RangeInclusive<usize>)>,
 }
 
 impl ResultsTable {
@@ -37,6 +40,7 @@ impl ResultsTable {
             session,
             pending_rows: Vec::new(),
             cell_edit: None,
+            selection: None,
         }
     }
 }
@@ -63,7 +67,7 @@ impl TableDelegate for ResultsTable {
             return Column::new("row-number", "#")
                 .width(40.)
                 .fixed_left()
-                .selectable(false)
+                .selectable(true)
                 .resizable(false)
                 .movable(false)
                 .text_right();
@@ -86,7 +90,9 @@ impl TableDelegate for ResultsTable {
         let estimated_chars = longest_cell.max(column.name.clone().chars().count());
         let width = (estimated_chars as f32 * 8.0 + 32.0).clamp(64.0, 400.0);
 
-        let col = Column::new(format!("column-{column_index}"), column.name.clone()).width(width);
+        let col = Column::new(format!("column-{column_index}"), column.name.clone())
+            .width(width)
+            .p_0();
 
         let QuerySource::Table(query) = &query_state.query else {
             return col;
@@ -204,11 +210,30 @@ impl TableDelegate for ResultsTable {
             (("Missing cell").to_owned(), false)
         };
 
+        let is_cell_selected = match &self.selection {
+            Some(selection) => {
+                selection.0.contains(&row_index) && selection.1.contains(&column_index)
+            }
+            None => false,
+        };
+
         div()
-            .w_full()
-            .min_w_0()
+            .relative()
+            .size_full()
+            .px(px(6.))
+            .py(px(3.))
             .truncate()
             .when(is_modified, |div| div.bg(cx.theme().warning).opacity(0.18))
+            .when(is_cell_selected, |this| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .bg(cx.theme().tokens.table_active)
+                        .border_1()
+                        .border_color(cx.theme().table_active_border),
+                )
+            })
             .text_color(cx.theme().foreground)
             .child(text)
             .into_any_element()
@@ -289,7 +314,7 @@ impl TableView {
                 cx,
             )
             .row_selectable(true)
-            .col_selectable(false)
+            .col_selectable(true)
             .cell_selectable(true)
         });
         let filter_input = cx.new(|cx| {
