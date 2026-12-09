@@ -4,7 +4,7 @@ use gpui::{
 };
 
 use crate::{
-    activity_log::{ActivityLogEntry, ActivityLogStore, LogValue},
+    activity_log::ActivityLogStore,
     database::{
         result::{CellEdit, CellValue, QueryOutput},
         session::DatabaseSession,
@@ -378,6 +378,7 @@ impl QueryState {
                                 match result {
                                     Ok(output) => {
                                         let count = output
+                                            .output
                                             .rows
                                             .first()
                                             .and_then(|row| row.first())
@@ -447,15 +448,15 @@ impl QueryState {
                                                 cx.notify();
                                                 return;
                                             };
-                                            let has_next = output.rows.len() > limit;
-                                            output.rows.truncate(limit);
+                                            let has_next = output.output.rows.len() > limit;
+                                            output.output.rows.truncate(limit);
                                             Some(has_next)
                                         }
                                         None => Some(false),
                                     },
                                     QuerySource::Sql(_) => Some(false),
                                 };
-                                if let Ok(count) = u64::try_from(output.rows.len()) {
+                                if let Ok(count) = u64::try_from(output.output.rows.len()) {
                                     match &state.query {
                                         QuerySource::Sql(_) => state.total_rows = Some(count),
                                         QuerySource::Table(table_query)
@@ -478,8 +479,8 @@ impl QueryState {
                                         QuerySource::Table(_) => {}
                                     }
                                 }
-                                let query_output = Some(&output.clone());
-                                state.results = Some(output);
+                                let query_output = Some(&output.output.clone());
+                                state.results = Some(output.output);
                                 state.status = QueryStatus::Succeeded;
                                 ActivityLogStore::global(cx).update(cx, |store, cx| {
                                     store.push_sql(SharedString::new(sql), query_output, cx);
@@ -537,7 +538,16 @@ impl QueryState {
         self.apply_table_edits_task = Some(cx.spawn_in(window, async move |state, cx| {
             let result = task.await;
             if let Err(error) = state.update_in(cx, |state, window, cx| match result {
-                Ok(_) => {
+                Ok(statements) => {
+                    for statement in statements {
+                        ActivityLogStore::global(cx).update(cx, |store, cx| {
+                            store.push_sql(
+                                SharedString::new(statement.sql),
+                                Some(&statement.output),
+                                cx,
+                            );
+                        })
+                    }
                     state.execute(cx, session);
                 }
                 Err(error) => {

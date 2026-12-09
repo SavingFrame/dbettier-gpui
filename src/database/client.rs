@@ -1,10 +1,5 @@
-use std::collections::HashMap;
-
-use futures::TryFutureExt;
-use serde_json::error::Category::Data;
-
 use crate::database::{
-    result::{Cell, CellEdit, CellValue, QueryOutput},
+    result::{CellEdit, CellValue, ExecutedStatement},
     target::TableTarget,
 };
 
@@ -83,7 +78,7 @@ impl DatabaseClient {
         }
     }
 
-    pub async fn execute_query(&self, query: String) -> Result<QueryOutput, DatabaseError> {
+    pub async fn execute_query(&self, query: String) -> Result<ExecutedStatement, DatabaseError> {
         match self {
             DatabaseClient::PostgreSql(database) => database
                 .execute_query(query)
@@ -97,7 +92,7 @@ impl DatabaseClient {
         target: TableTarget,
         edits: Vec<RowEdit>,
         inserts: Vec<RowInsert>,
-    ) -> Result<Vec<QueryOutput>, DatabaseError> {
+    ) -> Result<Vec<ExecutedStatement>, DatabaseError> {
         let mut outputs = Vec::new();
         let driver_client = match self {
             DatabaseClient::PostgreSql(driver_client) => driver_client,

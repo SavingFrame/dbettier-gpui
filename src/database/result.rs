@@ -114,6 +114,12 @@ impl QueryOutput {
     }
 }
 
+#[derive(Clone)]
+pub(crate) struct ExecutedStatement {
+    pub(crate) sql: String,
+    pub(crate) output: QueryOutput,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

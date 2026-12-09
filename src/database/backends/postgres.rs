@@ -1,13 +1,11 @@
 use futures::TryStreamExt;
-use gpui::accesskit::ActionData::Value;
 use std::{
     collections::HashMap,
     time::{Duration, Instant},
 };
 
 use sqlx::{
-    Column, Connection, Either, Executor, PgPool, Postgres, QueryBuilder, Row, SqlSafeStr,
-    TypeInfo, ValueRef,
+    Column, Connection, Either, Executor, PgPool, Postgres, QueryBuilder, Row, TypeInfo, ValueRef,
     postgres::{PgConnection, PgPoolOptions, PgRow},
     types::chrono::{DateTime, NaiveDate, NaiveDateTime, Utc},
 };
@@ -16,7 +14,7 @@ use crate::database::{
     ConstraintType, DatabaseSchema, DatabaseTable, LoadState, TableColumn, TableConstraint,
     TableIndex,
     client::{ConnectionDetails, RowEdit, RowInsert},
-    result::{Cell, CellEdit, CellValue, QueryOutput, ResultColumn},
+    result::{Cell, CellEdit, CellValue, ExecutedStatement, QueryOutput, ResultColumn},
     target::TableTarget,
 };
 
@@ -207,7 +205,7 @@ impl PostgresClient {
         Ok(())
     }
 
-    pub async fn execute_query(&self, query: String) -> Result<QueryOutput, sqlx::Error> {
+    pub async fn execute_query(&self, query: String) -> Result<ExecutedStatement, sqlx::Error> {
         let mut connection = self.pool.acquire().await?;
         self.execute_on(&mut connection, sqlx::raw_sql(sqlx::AssertSqlSafe(query)))
             .await
@@ -224,7 +222,7 @@ impl PostgresClient {
         target: TableTarget,
         insert: RowInsert,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<QueryOutput, sqlx::Error> {
+    ) -> Result<ExecutedStatement, sqlx::Error> {
         let table_name = target.table_name.clone();
         let schema_name = target.schema_name.clone();
         let from_clause = format!("\"{schema_name}\".\"{table_name}\"",);
@@ -261,7 +259,7 @@ impl PostgresClient {
         target: TableTarget,
         edit: RowEdit,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    ) -> Result<QueryOutput, sqlx::Error> {
+    ) -> Result<ExecutedStatement, sqlx::Error> {
         let table_name = target.table_name.clone();
         let schema_name = target.schema_name.clone();
         let from_clause = format!("\"{schema_name}\".\"{table_name}\"",);
@@ -300,7 +298,7 @@ impl PostgresClient {
         &self,
         connection: &mut sqlx::PgConnection,
         mut query: impl sqlx::Execute<'query, Postgres> + 'query,
-    ) -> Result<QueryOutput, sqlx::Error> {
+    ) -> Result<ExecutedStatement, sqlx::Error> {
         let started = Instant::now();
 
         // let sql = sqlx::AssertSqlSafe(query).into_sql_str();
@@ -334,7 +332,7 @@ impl PostgresClient {
         let columns = match columns {
             Some(columns) => columns,
             None => {
-                let description = connection.describe(sql).await?;
+                let description = connection.describe(sql.clone()).await?;
                 description
                     .columns()
                     .iter()
@@ -345,11 +343,14 @@ impl PostgresClient {
                     .collect()
             }
         };
-        Ok(QueryOutput {
-            rows,
-            rows_affected,
-            columns,
-            elapsed: started.elapsed(),
+        Ok(ExecutedStatement {
+            sql: sql.as_str().to_string(),
+            output: QueryOutput {
+                rows,
+                rows_affected,
+                columns,
+                elapsed: started.elapsed(),
+            },
         })
     }
 

@@ -4,7 +4,7 @@ use crate::{
     database::{
         DatabaseTable,
         client::{RowEdit, RowInsert},
-        result::{CellEdit, QueryOutput},
+        result::{CellEdit, ExecutedStatement, QueryOutput},
         target::TableTarget,
     },
     runtime,
@@ -199,7 +199,7 @@ impl DatabaseSession {
         &self,
         cx: &mut Context<Self>,
         query: String,
-    ) -> Result<Task<Result<QueryOutput, String>>, String> {
+    ) -> Result<Task<Result<ExecutedStatement, String>>, String> {
         let DatabaseSessionState::Connected { connection, .. } = &self.state else {
             return Err("Cannot execute query: database is not connected".to_owned());
         };
@@ -215,7 +215,7 @@ impl DatabaseSession {
         query_output: &QueryOutput,
         pending_rows: Vec<Vec<Option<CellEdit>>>, // Create new row
         target: TableTarget,
-    ) -> Result<Task<Result<Vec<QueryOutput>, String>>, String> {
+    ) -> Result<Task<Result<Vec<ExecutedStatement>, String>>, String> {
         let DatabaseSessionState::Connected { connection, .. } = &self.state else {
             eprintln!("Cannot execute query: database is not connected");
             return Err("Cannot execute query: database is not connected".to_owned());
