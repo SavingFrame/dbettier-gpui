@@ -6,7 +6,7 @@ use gpui_kit::component::{
     resizable::{ResizableState, resizable_panel, v_resizable},
 };
 
-use super::{editor::QueryEditor, query::QueryState, table_view::TableView};
+use super::{editor::QueryEditor, query::QueryState, results::TableView};
 use crate::database::{session::DatabaseSession, target::Target};
 
 pub(crate) struct QueryTab {

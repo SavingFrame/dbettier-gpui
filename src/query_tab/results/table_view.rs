@@ -14,7 +14,7 @@ use gpui_kit::component::{
     table::{Column, DataTable, TableDelegate, TableState},
 };
 
-use super::query::{QuerySource, QueryState, QueryStatus, SortDirection, SortField};
+use super::super::query::{QuerySource, QueryState, QueryStatus, SortDirection, SortField};
 use crate::database::result::CellEdit as CellValueEdit;
 use crate::database::session::DatabaseSession;
 use crate::query_tab::{ApplyTableChanges, CancelCellEdit};

@@ -1,7 +1,7 @@
 mod editor;
 mod query;
+mod results;
 mod tab;
-mod table_view;
 
 use gpui::KeyBinding;
 pub(crate) use tab::QueryTab;
