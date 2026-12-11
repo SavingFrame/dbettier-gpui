@@ -1,17 +1,12 @@
 use std::ops::RangeInclusive;
 
-use gpui::base::input::{EditorMode, InputBaseState, InputMode};
-use gpui::component::table::{ColumnSort, TableEvent};
-use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
-use gpui_kit::assets::IconName;
+use gpui::component::table::ColumnSort;
+use gpui::{App, Context, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, Size,
-    button::{Button, ButtonVariants as _},
-    dock::{BasePanel, Panel, PanelEvent},
-    input::{Editor, EditorState, Input, InputEvent, InputState},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    ActiveTheme as _, Size,
+    input::Input,
     spinner::Spinner,
-    table::{Column, DataTable, TableDelegate, TableState},
+    table::{Column, TableDelegate, TableState},
 };
 
 use crate::database::result::CellEdit as CellValueEdit;
@@ -19,6 +14,7 @@ use crate::database::session::DatabaseSession;
 use crate::query_tab::CancelCellEdit;
 use crate::query_tab::query::{QuerySource, QueryState, SortDirection, SortField};
 use crate::query_tab::results::edit::CellEditor;
+use crate::query_tab::results::grid::{GridPosition, GridRow};
 
 pub(super) struct ResultsTable {
     pub(super) query_state: Entity<QueryState>,
@@ -160,7 +156,11 @@ impl TableDelegate for ResultsTable {
         _window: &mut Window,
         cx: &mut Context<TableState<Self>>,
     ) -> impl IntoElement {
-        let Some(column_index) = column_index.checked_sub(1) else {
+        let results = self.query_state.read(cx).results.as_ref();
+        let results_row_count = results.map_or(0, |results| results.rows.len());
+        let Some(grid_position) =
+            GridPosition::from_table(row_index, column_index, results_row_count)
+        else {
             return div()
                 .w_full()
                 .min_w_0()
@@ -172,7 +172,7 @@ impl TableDelegate for ResultsTable {
         };
 
         if let Some(cell_edit) = &self.cell_edit
-            && (row_index, column_index) == cell_edit.cell
+            && grid_position == cell_edit.cell
         {
             return div()
                 .key_context("CellEdit")
@@ -190,16 +190,14 @@ impl TableDelegate for ResultsTable {
                 .into_any_element();
         }
 
-        let results = self.query_state.read(cx).results.as_ref();
-        let results_row_count = results.map_or(0, |results| results.rows.len());
         let (text, is_modified) = if let Some(cell) = results
             .and_then(|output| output.rows.get(row_index))
-            .and_then(|row| row.get(column_index))
+            .and_then(|row| row.get(grid_position.column))
         {
             (cell.display_text(), cell.has_new_value())
-        } else if let Some(pending_row_index) = row_index.checked_sub(results_row_count)
-            && let Some(row) = self.pending_rows.get(pending_row_index)
-            && let Some(cell) = row.get(column_index)
+        } else if let GridRow::Pending(pending_row_ix) = grid_position.row
+            && let Some(row) = self.pending_rows.get(pending_row_ix)
+            && let Some(cell) = row.get(grid_position.column)
         {
             match cell {
                 Some(CellValueEdit::Text(text)) => (text.clone(), true),
@@ -212,7 +210,7 @@ impl TableDelegate for ResultsTable {
 
         let is_cell_selected = match &self.selection {
             Some(selection) => {
-                selection.0.contains(&row_index) && selection.1.contains(&column_index)
+                selection.0.contains(&row_index) && selection.1.contains(&grid_position.column)
             }
             None => false,
         };

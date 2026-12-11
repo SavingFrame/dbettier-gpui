@@ -1,13 +1,9 @@
-use gpui::base::input::{EditorMode, InputBaseState};
 use gpui::component::table::TableEvent;
-use gpui::{App, Context, Entity, Focusable, Subscription, Window, div, prelude::*, px, relative};
-use gpui_kit::assets::IconName;
+use gpui::{Context, Entity, Focusable, SharedString, Subscription, Window, div, prelude::*};
 use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _,
-    button::{Button, ButtonVariants as _},
+    ActiveTheme as _, Sizable as _,
     dock::{BasePanel, Panel, PanelEvent},
-    input::{Editor, EditorState, InputEvent, InputState},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    input::{InputEvent, InputState},
     table::{DataTable, TableState},
 };
 
@@ -16,6 +12,7 @@ use crate::query_tab::ApplyTableChanges;
 use crate::query_tab::query::QueryState;
 use crate::query_tab::results::delegate::ResultsTable;
 use crate::query_tab::results::edit::CellEditor;
+use crate::query_tab::results::grid::{GridPosition, GridRow};
 use crate::query_tab::results::toolbar::ResultsToolbar;
 
 pub(crate) struct ResultsView {
@@ -54,7 +51,18 @@ impl ResultsView {
             window,
             |view, _, event: &TableEvent, window, cx| match *event {
                 TableEvent::DoubleClickedCell(row, column) => {
-                    view.on_table_double_click_cell(row, column, cx, window)
+                    let Some(grid_position) = GridPosition::from_table(
+                        row,
+                        column,
+                        view.query_state
+                            .read(cx)
+                            .results
+                            .as_ref()
+                            .map_or(0, |results| results.rows.len()),
+                    ) else {
+                        return;
+                    };
+                    view.on_table_double_click_cell(grid_position, cx, window)
                 }
                 TableEvent::SelectCell(row, column) => {
                     view.on_table_click_cell(row, column, cx, window)
@@ -88,58 +96,49 @@ impl ResultsView {
 
     fn on_table_double_click_cell(
         &mut self,
-        row: usize,
-        column: usize,
+        grid_position: GridPosition,
         cx: &mut Context<Self>,
         window: &mut Window,
     ) {
-        let Some(data_column) = column.checked_sub(1) else {
-            eprint!("no data column");
-            return;
-        };
-
         let results_row_count = self
             .query_state
             .read(cx)
             .results
             .as_ref()
             .map_or(0, |results| results.rows.len());
-        let value = if row < results_row_count {
-            self.query_state
+        let Some(value) = (match grid_position.row {
+            GridRow::Loaded(row) => self
+                .query_state
                 .read(cx)
                 .results
                 .as_ref()
                 .and_then(|output| output.rows.get(row))
-                .and_then(|cells| cells.get(data_column))
-                .map(|cell| cell.display_text())
-        } else {
-            row.checked_sub(results_row_count)
-                .and_then(|pending_row_index| {
-                    self.state
-                        .read(cx)
-                        .delegate()
-                        .pending_rows
-                        .get(pending_row_index)
-                        .and_then(|pending_row| pending_row.get(data_column))
-                        .map(|slot| {
-                            slot.as_ref()
-                                .map(|cell| cell.display_text())
-                                .unwrap_or_default()
-                        })
-                })
-        };
-        let Some(value) = value else {
+                .and_then(|cells| cells.get(grid_position.column))
+                .map(|cell| cell.display_text()),
+            GridRow::Pending(pending_row_index) => self
+                .state
+                .read(cx)
+                .delegate()
+                .pending_rows
+                .get(pending_row_index)
+                .and_then(|pending_row| pending_row.get(grid_position.column))
+                .map(|slot| {
+                    slot.as_ref()
+                        .map(|cell| cell.display_text())
+                        .unwrap_or_default()
+                }),
+        }) else {
             return;
         };
 
-        if let Some((existing_row, existing_col)) = self
+        if let Some(existing_position) = self
             .state
             .read(cx)
             .delegate()
             .cell_edit
             .as_ref()
             .map(|cell_edit| cell_edit.cell)
-            && (row, data_column) == (existing_row, existing_col)
+            && grid_position == existing_position
         {
             return;
         }
@@ -153,22 +152,15 @@ impl ResultsView {
             window,
             move |view, _, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
-                    let next_row = row.checked_add(1).filter(|&next_row| {
-                        view.query_state
-                            .read(cx)
-                            .results
-                            .as_ref()
-                            .is_some_and(|output| next_row < output.rows.len())
-                    });
+                    // TODO: We need to check if the next row is exists in the table
+                    let next_row = grid_position.table_row(results_row_count) + 1;
 
                     view.state.update(cx, |state, cx| {
                         let results_table = state.delegate_mut();
                         results_table.commit_cell_edit(cx);
                         results_table.cancel_cell_edit(cx);
-                        state.set_selected_cell(next_row.unwrap_or(row), column, cx);
-                        if let Some(next_row) = next_row {
-                            state.scroll_to_row(next_row, cx);
-                        };
+                        state.set_selected_cell(next_row, grid_position.column, cx);
+                        state.scroll_to_row(next_row, cx);
                         state.focus_handle(cx).focus(window, cx);
                         cx.notify();
                     });
@@ -178,7 +170,7 @@ impl ResultsView {
         self.state.update(cx, |state, cx| {
             state.delegate_mut().cell_edit = Some(CellEditor {
                 input_state,
-                cell: (row, data_column),
+                cell: grid_position,
                 _input_event_subscription: input_event_subscription,
             });
             cx.notify();
@@ -192,13 +184,21 @@ impl ResultsView {
         cx: &mut Context<Self>,
         _: &mut Window,
     ) {
-        let Some(data_column) = column.checked_sub(1) else {
+        let Some(existing_cell) = GridPosition::from_table(
+            row,
+            column,
+            self.query_state
+                .read(cx)
+                .results
+                .as_ref()
+                .map_or(0, |results| results.rows.len()),
+        ) else {
             return;
         };
         let Some(editing_cell) = self.state.read(cx).delegate().editing_cell() else {
             return;
         };
-        if (row, data_column) != editing_cell {
+        if existing_cell != editing_cell {
             self.state.update(cx, |state, cx| {
                 let delegated = state.delegate_mut();
                 delegated.commit_cell_edit(cx);
@@ -269,7 +269,7 @@ impl Panel for ResultsView {
 }
 
 impl Render for ResultsView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
 
         div()
