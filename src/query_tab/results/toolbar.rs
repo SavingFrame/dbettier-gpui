@@ -1,5 +1,5 @@
 use gpui::{
-    App, Context, Entity, Subscription, Window, assets::IconName, base::input::EditorState, div,
+    Context, Entity, Subscription, Window, assets::IconName, base::input::EditorState, div,
     prelude::*, px, relative,
 };
 
