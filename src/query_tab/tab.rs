@@ -6,7 +6,7 @@ use gpui_kit::component::{
     resizable::{ResizableState, resizable_panel, v_resizable},
 };
 
-use super::{editor::QueryEditor, query::QueryState, results::TableView};
+use super::{editor::QueryEditor, query::QueryState, results::ResultsView};
 use crate::database::{session::DatabaseSession, target::Target};
 
 pub(crate) struct QueryTab {
@@ -14,7 +14,7 @@ pub(crate) struct QueryTab {
     _database_session: Entity<DatabaseSession>,
 
     query_editor: Entity<QueryEditor>,
-    table_view: Entity<TableView>,
+    table_view: Entity<ResultsView>,
     layout_state: Entity<ResizableState>,
 }
 
@@ -36,7 +36,7 @@ impl QueryTab {
         let query_editor =
             cx.new(|cx| QueryEditor::new(window, cx, query_state.clone(), session.clone()));
         let table_view =
-            cx.new(|cx| TableView::new(window, cx, query_state.clone(), session.clone()));
+            cx.new(|cx| ResultsView::new(window, cx, query_state.clone(), session.clone()));
         let layout_state = cx.new(|_| ResizableState::default());
         query_state.update(cx, |state, cx| state.execute(cx, session.clone()));
         Self {
