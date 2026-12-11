@@ -1,5 +1,5 @@
 use gpui::component::table::TableEvent;
-use gpui::{Context, Entity, Focusable, SharedString, Subscription, Window, div, prelude::*};
+use gpui::{Context, Entity, Focusable, Subscription, Window, div, prelude::*};
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _,
     dock::{BasePanel, Panel, PanelEvent},
@@ -159,7 +159,7 @@ impl ResultsView {
                         let results_table = state.delegate_mut();
                         results_table.commit_cell_edit(cx);
                         results_table.cancel_cell_edit(cx);
-                        state.set_selected_cell(next_row, grid_position.column, cx);
+                        state.set_selected_cell(next_row, grid_position.table_column(), cx);
                         state.scroll_to_row(next_row, cx);
                         state.focus_handle(cx).focus(window, cx);
                         cx.notify();
