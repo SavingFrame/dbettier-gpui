@@ -6,7 +6,7 @@ use gpui_kit::{
 };
 
 use crate::{
-    activity_log::{self, ActivityLogStore},
+    activity_log::ActivityLogStore,
     assets::Assets,
     database::{
         profile_storage::FileDatabaseStorage, profile_store::DatabaseProfileStore,

@@ -8,6 +8,7 @@ pub(crate) struct TableTarget {
 #[derive(Clone, Debug)]
 pub(crate) struct SqlTarget {
     pub(crate) profile_id: String,
+    #[allow(unused)]
     pub(crate) schema_name: Option<String>,
 }
 

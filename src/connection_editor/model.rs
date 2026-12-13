@@ -17,6 +17,7 @@ pub(crate) struct ConnectionDraft {
 
 pub(super) enum TestConnectionStatus {
     Idle,
+    #[allow(dead_code)]
     Running(Option<Task<()>>),
     Finished(String),
     Failed(String),

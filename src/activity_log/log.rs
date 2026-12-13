@@ -3,14 +3,7 @@ use std::ops::Range;
 use chrono::{DateTime, Local};
 use gpui::{
     App, Context, Entity, EventEmitter, FocusHandle, Focusable, HighlightStyle, SharedString,
-    StyleRefinement, StyledText, Subscription, Window,
-    component::{
-        Rope,
-        highlighter::{HighlightTheme, SyntaxHighlighter},
-    },
-    div,
-    prelude::*,
-    px,
+    StyleRefinement, StyledText, Subscription, Window, div, prelude::*, px,
 };
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _,
@@ -35,9 +28,13 @@ pub struct SqlLog {
 #[derive(Clone)]
 pub enum LogValue {
     Query(SqlLog),
+    #[allow(unused)]
     Success(SharedString),
+    #[allow(unused)]
     Info(SharedString),
+    #[allow(unused)]
     Warning(SharedString),
+    #[allow(unused)]
     Error(SharedString),
 }
 

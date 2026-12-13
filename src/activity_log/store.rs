@@ -39,6 +39,7 @@ impl ActivityLogStore {
         cx.global::<GlobalActivityLogStore>().0.clone()
     }
 
+    #[allow(dead_code)]
     pub(crate) fn push(&mut self, entry: ActivityLogEntry, cx: &mut Context<Self>) {
         self.entries.push(entry);
         cx.emit(ActivityLogEntryAdded);

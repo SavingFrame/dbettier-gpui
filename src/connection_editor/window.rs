@@ -1,6 +1,5 @@
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, TaskExt, TitlebarOptions, WindowBounds,
-    WindowOptions, px, size,
+    App, AppContext as _, Bounds, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size,
 };
 
 use super::ConnectionEditor;

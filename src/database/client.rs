@@ -27,6 +27,7 @@ pub enum DatabaseError {
     #[error("failed to execute query: {0}")]
     ExecuteQuery(#[source] sqlx::Error),
 
+    #[allow(dead_code)]
     #[error("table has no primary key, can't update it")]
     NoPrimaryKeys,
 }

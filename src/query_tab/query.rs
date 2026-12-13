@@ -513,7 +513,6 @@ impl QueryState {
         session: Entity<DatabaseSession>,
         pending_rows: Vec<Vec<Option<CellEdit>>>, // Create new row
     ) {
-        eprintln!("{:#?}", &self.query);
         let QuerySource::Table(table_query) = &self.query else {
             eprintln!("Cannot apply table changes. This query is not QuerySource::Table");
             return;

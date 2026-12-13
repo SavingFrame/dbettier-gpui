@@ -121,7 +121,7 @@ impl ResultsToolbar {
 }
 
 impl Render for ResultsToolbar {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let query_state = self.query_state.read(cx);
         let is_table_query = matches!(&query_state.query, QuerySource::Table(_));

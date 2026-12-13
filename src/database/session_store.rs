@@ -84,6 +84,7 @@ impl DatabaseSessionStore {
         session
     }
 
+    #[allow(dead_code)]
     pub(crate) fn disconnect(&mut self, profile_id: &str, cx: &mut Context<Self>) {
         let Some(entry) = self.sessions.remove(profile_id) else {
             return;

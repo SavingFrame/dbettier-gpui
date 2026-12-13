@@ -14,6 +14,7 @@ impl Global for GlobalDatabaseProfileStore {}
 
 pub(crate) enum WriteStatus {
     Idle,
+    #[allow(unused)]
     Running(Task<()>),
     Failed(String),
 }

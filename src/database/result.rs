@@ -7,16 +7,19 @@ pub(crate) enum CellValue {
     Null,
     Boolean(bool),
     Integer(i64),
+    #[allow(unused)]
     UnsignedInteger(u64),
     Float(f64),
     BigDecimal(BigDecimal),
     // Preserve exact decimal precision rather than converting to floating point.
+    #[allow(unused)]
     Decimal(String),
     Uuid(uuid::Uuid),
     Text(String),
     Bytes(Vec<u8>),
     // Preserve database precision and timezone information in temporal values.
     Date(String),
+    #[allow(unused)]
     Time(String),
     Timestamp(String),
     Json(serde_json::Value),
@@ -41,7 +44,7 @@ impl fmt::Display for CellValue {
 
             Self::TextArray(value) => {
                 let comma_separated = value.join(", ");
-                write!(formatter, "[{comma_separated}]");
+                let _ = write!(formatter, "[{comma_separated}]");
                 Ok(())
             }
             Self::Bytes(bytes) => {
@@ -59,6 +62,7 @@ impl fmt::Display for CellValue {
 #[derive(Clone)]
 pub(crate) enum CellEdit {
     Text(String),
+    #[allow(unused)]
     SetNull,
 }
 
