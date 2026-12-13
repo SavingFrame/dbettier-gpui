@@ -178,9 +178,13 @@ impl Selection {
             {
                 Some((range, "bottom"))
             // NOTE: Same as above
-            } else if *range.columns.start() == column + 1 && range.rows.start() == &row {
+            } else if *range.columns.start() == column + 1
+                && (range.rows.start() == &row && range.rows.end() == &row)
+            {
                 Some((range, "left"))
-            } else if range.columns.end() + 1 == column && range.rows.end() == &row {
+            } else if range.columns.end() + 1 == column
+                && (range.rows.start() == &row && range.rows.end() == &row)
+            {
                 Some((range, "right"))
             } else {
                 None
@@ -207,7 +211,6 @@ impl Selection {
 
 #[cfg(test)]
 mod tests {
-    use futures::future::Select;
 
     // Note this useful idiom: importing names from outer (for mod tests) scope.
     use super::*;
@@ -323,6 +326,39 @@ mod tests {
         );
 
         assert_eq!(selection.ranges.last(), Some(&CellRange::new(2..=2, 2..=2)));
+    }
+
+    #[test]
+    fn test_select_vertical_and_horizontal() {
+        // 0 0 0
+        // 0 0 0
+        // 0 0 0
+        let mut selection = Selection::default();
+        // 0 x 0
+        // 0 x 0
+        // 0 0 0
+        selection.select_cell(0, 1);
+        selection.select_cell(1, 1);
+
+        assert_eq!(selection.ranges.len(), 1);
+        assert_eq!(
+            selection.ranges.first(),
+            Some(&CellRange::new(0..=1, 1..=1))
+        );
+        // should be separate because, we just take one cell
+        // 0 x 0
+        // 0 x x
+        // 0 0 0
+        selection.select_cell(1, 2);
+        assert_eq!(selection.ranges.len(), 2);
+
+        // old should be the same, cuz we just created new one
+        assert_eq!(
+            selection.ranges.first(),
+            Some(&CellRange::new(0..=1, 1..=1))
+        );
+
+        assert_eq!(selection.ranges.last(), Some(&CellRange::new(1..=1, 2..=2)));
     }
 
     #[test]
