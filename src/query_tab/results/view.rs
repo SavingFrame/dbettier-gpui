@@ -182,8 +182,20 @@ impl ResultsView {
         row: usize,
         column: usize,
         cx: &mut Context<Self>,
-        _: &mut Window,
+        window: &mut Window,
     ) {
+        self.state.update(cx, |state, cx| {
+            let selection = &mut state.delegate_mut().selection;
+            if window.modifiers().control {
+                selection.select_cell(row, column);
+                dbg!(selection);
+            } else {
+                selection.clear();
+                selection.select_cell(row, column);
+            }
+            state.clear_selection(cx);
+            cx.notify();
+        });
         let Some(existing_cell) = GridPosition::from_table(
             row,
             column,

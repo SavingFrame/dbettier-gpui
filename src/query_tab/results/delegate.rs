@@ -1,5 +1,3 @@
-use std::ops::RangeInclusive;
-
 use gpui::component::table::ColumnSort;
 use gpui::{App, Context, Entity, Focusable, Window, div, prelude::*, px};
 use gpui_kit::component::{
@@ -15,14 +13,15 @@ use crate::query_tab::CancelCellEdit;
 use crate::query_tab::query::{QuerySource, QueryState, SortDirection, SortField};
 use crate::query_tab::results::edit::CellEditor;
 use crate::query_tab::results::grid::{GridPosition, GridRow};
+use crate::query_tab::results::selection::Selection;
 
 pub(super) struct ResultsTable {
     pub(super) query_state: Entity<QueryState>,
     pub(super) session: Entity<DatabaseSession>,
+    pub(super) selection: Selection,
 
     pub(super) pending_rows: Vec<Vec<Option<CellValueEdit>>>,
     pub(super) cell_edit: Option<CellEditor>,
-    pub(super) selection: Option<(RangeInclusive<usize>, RangeInclusive<usize>)>,
 }
 
 impl ResultsTable {
@@ -32,7 +31,7 @@ impl ResultsTable {
             session,
             pending_rows: Vec::new(),
             cell_edit: None,
-            selection: None,
+            selection: Selection::default(),
         }
     }
 
@@ -208,12 +207,9 @@ impl TableDelegate for ResultsTable {
             (("Missing cell").to_owned(), false)
         };
 
-        let is_cell_selected = match &self.selection {
-            Some(selection) => {
-                selection.0.contains(&row_index) && selection.1.contains(&grid_position.column)
-            }
-            None => false,
-        };
+        let is_cell_selected = self
+            .selection
+            .contains(row_index, grid_position.table_column());
 
         div()
             .relative()
