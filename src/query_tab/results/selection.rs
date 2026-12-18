@@ -19,6 +19,7 @@ impl CellRange {
 #[derive(Default, Debug)]
 pub(super) struct Selection {
     ranges: Vec<CellRange>,
+    cursor: (usize, usize),
 }
 
 impl Selection {
@@ -32,6 +33,34 @@ impl Selection {
 
     pub(super) fn is_empty(&self) -> bool {
         self.ranges.is_empty()
+    }
+
+    pub(super) fn select_range(&mut self, row: usize, column: usize) {
+        let cursor = self.cursor;
+        let Some(index) = self
+            .ranges
+            .iter()
+            .position(|range| range.contains(cursor.0, cursor.1))
+        else {
+            self.select_cell(row, column);
+            return;
+        };
+        self.ranges.remove(index);
+        let rows = if row < cursor.0 {
+            row..=cursor.0
+        } else {
+            cursor.0..=row
+        };
+        let columns = if column < cursor.1 {
+            column..=cursor.1
+        } else {
+            cursor.1..=column
+        };
+        self.ranges.push(CellRange::new(rows, columns));
+    }
+
+    pub(super) fn update_cursor_position(&mut self, row: usize, column: usize) {
+        self.cursor = (row, column)
     }
 
     fn display_debug(&self) {
@@ -63,16 +92,18 @@ impl Selection {
         });
     }
 
-    fn toggle_cell_off(&mut self, row: usize, column: usize) -> bool {
-        let Some(index) = self
+    fn find_range_mut(&mut self, row: usize, column: usize) -> Option<(usize, &mut CellRange)> {
+        let index = self
             .ranges
             .iter_mut()
-            .position(|range| range.contains(row, column))
-        else {
-            return false;
-        };
+            .position(|range| range.contains(row, column))?;
 
-        let Some(existing_range) = self.ranges.get_mut(index) else {
+        let existing_range = self.ranges.get_mut(index)?;
+        Some((index, existing_range))
+    }
+
+    fn toggle_cell_off(&mut self, row: usize, column: usize) -> bool {
+        let Some((index, existing_range)) = self.find_range_mut(row, column) else {
             return false;
         };
 
