@@ -59,7 +59,7 @@ impl Selection {
         self.ranges.push(CellRange::new(rows, columns));
     }
 
-    pub(super) fn update_cursor_position(&mut self, row: usize, column: usize) {
+    pub(super) fn set_cursor_position(&mut self, row: usize, column: usize) {
         self.cursor = (row, column)
     }
 
@@ -250,6 +250,7 @@ mod tests {
     fn test_clear() {
         let mut selection = Selection {
             ranges: vec![CellRange::new(0..=0, 0..=0)],
+            cursor: (0, 0),
         };
         selection.clear();
         assert_eq!(selection.ranges.len(), 0);
@@ -261,10 +262,14 @@ mod tests {
     fn test_is_empty() {
         let selection = Selection {
             ranges: vec![CellRange::new(0..=0, 0..=0)],
+            cursor: (0, 0),
         };
         assert!(!selection.is_empty());
 
-        let selection = Selection { ranges: Vec::new() };
+        let selection = Selection {
+            ranges: Vec::new(),
+            cursor: (0, 0),
+        };
         assert!(selection.is_empty());
     }
 
@@ -604,5 +609,39 @@ mod tests {
             Some(&CellRange::new(0..=1, 0..=2))
         );
         assert_eq!(selection.ranges.get(1), Some(&CellRange::new(2..=2, 0..=1)));
+    }
+
+    #[test]
+    fn test_select_range() {
+        let mut selection = Selection::default();
+        selection.select_multiple((0, 0), (2, 2));
+        selection.set_cursor_position(0, 1);
+
+        // x c x
+        // x x x
+        // x x x
+
+        selection.select_range(1, 2);
+
+        // . 1 1
+        // . 1 1
+        // . . .
+        assert_eq!(selection.ranges.len(), 1);
+        assert_eq!(
+            selection.ranges.first(),
+            Some(&CellRange::new(0..=1, 1..=2))
+        );
+
+        // reposition
+        // 1 1 .
+        // 1 1 .
+        // . . .
+        selection.select_range(1, 0);
+
+        assert_eq!(selection.ranges.len(), 1);
+        assert_eq!(
+            selection.ranges.first(),
+            Some(&CellRange::new(0..=1, 0..=1))
+        );
     }
 }

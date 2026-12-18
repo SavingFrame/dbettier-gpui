@@ -188,7 +188,7 @@ impl ResultsView {
             let selection = &mut state.delegate_mut().selection;
             if window.modifiers().control {
                 selection.select_cell(row, column);
-                selection.update_cursor_position(row, column);
+                selection.set_cursor_position(row, column);
                 dbg!(selection);
             } else if window.modifiers().shift {
                 selection.select_range(row, column);
@@ -196,7 +196,7 @@ impl ResultsView {
             } else {
                 selection.clear();
                 selection.select_cell(row, column);
-                selection.update_cursor_position(row, column);
+                selection.set_cursor_position(row, column);
                 dbg!(selection);
             }
             state.clear_selection(cx);
