@@ -32,10 +32,6 @@ impl Selection {
         self.ranges.clear();
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.ranges.is_empty()
-    }
-
     pub(super) fn drag_mode(&self) -> bool {
         self.drag_mode
     }
@@ -72,6 +68,7 @@ impl Selection {
         self.cursor = (row, column)
     }
 
+    #[allow(dead_code)]
     fn display_debug(&self) {
         let mut map: HashMap<(usize, usize), usize> = HashMap::new();
         for range in &self.ranges {
@@ -94,6 +91,7 @@ impl Selection {
         }
     }
 
+    #[allow(dead_code)]
     fn select_multiple(&mut self, from: (usize, usize), to: (usize, usize)) {
         self.ranges.push(CellRange {
             rows: from.0..=to.0,
@@ -266,23 +264,6 @@ mod tests {
         assert_eq!(selection.ranges.len(), 0);
         selection.clear();
         assert_eq!(selection.ranges.len(), 0);
-    }
-
-    #[test]
-    fn test_is_empty() {
-        let selection = Selection {
-            ranges: vec![CellRange::new(0..=0, 0..=0)],
-            cursor: (0, 0),
-            drag_mode: false,
-        };
-        assert!(!selection.is_empty());
-
-        let selection = Selection {
-            ranges: Vec::new(),
-            cursor: (0, 0),
-            drag_mode: false,
-        };
-        assert!(selection.is_empty());
     }
 
     #[test]
