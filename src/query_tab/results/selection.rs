@@ -20,6 +20,7 @@ impl CellRange {
 pub(super) struct Selection {
     ranges: Vec<CellRange>,
     cursor: (usize, usize),
+    drag_mode: bool,
 }
 
 impl Selection {
@@ -33,6 +34,14 @@ impl Selection {
 
     pub(super) fn is_empty(&self) -> bool {
         self.ranges.is_empty()
+    }
+
+    pub(super) fn drag_mode(&self) -> bool {
+        self.drag_mode
+    }
+
+    pub(super) fn set_drag_mode(&mut self, mode: bool) {
+        self.drag_mode = mode
     }
 
     pub(super) fn select_range(&mut self, row: usize, column: usize) {
@@ -251,6 +260,7 @@ mod tests {
         let mut selection = Selection {
             ranges: vec![CellRange::new(0..=0, 0..=0)],
             cursor: (0, 0),
+            drag_mode: false,
         };
         selection.clear();
         assert_eq!(selection.ranges.len(), 0);
@@ -263,12 +273,14 @@ mod tests {
         let selection = Selection {
             ranges: vec![CellRange::new(0..=0, 0..=0)],
             cursor: (0, 0),
+            drag_mode: false,
         };
         assert!(!selection.is_empty());
 
         let selection = Selection {
             ranges: Vec::new(),
             cursor: (0, 0),
+            drag_mode: false,
         };
         assert!(selection.is_empty());
     }

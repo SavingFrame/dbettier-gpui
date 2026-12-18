@@ -159,6 +159,12 @@ impl ResultsView {
                         let results_table = state.delegate_mut();
                         results_table.commit_cell_edit(cx);
                         results_table.cancel_cell_edit(cx);
+                        results_table
+                            .selection
+                            .select_cell(next_row, grid_position.table_column());
+                        results_table
+                            .selection
+                            .set_cursor_position(next_row, grid_position.table_column());
                         state.set_selected_cell(next_row, grid_position.table_column(), cx);
                         state.scroll_to_row(next_row, cx);
                         state.focus_handle(cx).focus(window, cx);
@@ -189,15 +195,12 @@ impl ResultsView {
             if window.modifiers().control {
                 selection.select_cell(row, column);
                 selection.set_cursor_position(row, column);
-                dbg!(selection);
             } else if window.modifiers().shift {
                 selection.select_range(row, column);
-                dbg!(selection);
             } else {
                 selection.clear();
                 selection.select_cell(row, column);
                 selection.set_cursor_position(row, column);
-                dbg!(selection);
             }
             state.clear_selection(cx);
             cx.notify();

@@ -1,5 +1,8 @@
 use gpui::component::table::ColumnSort;
-use gpui::{App, Context, Entity, Focusable, Window, div, prelude::*, px};
+use gpui::{
+    App, Context, Entity, Focusable, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Window, div, prelude::*, px,
+};
 use gpui_kit::component::{
     ActiveTheme as _, Size,
     input::Input,
@@ -229,6 +232,40 @@ impl TableDelegate for ResultsTable {
                 )
             })
             .text_color(cx.theme().foreground)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |table, _event: &MouseDownEvent, _window, cx| {
+                    let delegate = table.delegate_mut();
+                    delegate.selection.set_drag_mode(true);
+                    delegate.selection.clear();
+                    delegate
+                        .selection
+                        .set_cursor_position(row_index, column_index);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_move(
+                cx.listener(move |table, event: &MouseMoveEvent, _window, cx| {
+                    if !event.pressed_button.is_some_and(|v| v == MouseButton::Left)
+                        || !table.delegate().selection.drag_mode()
+                    {
+                        return;
+                    }
+                    table
+                        .delegate_mut()
+                        .selection
+                        .select_range(row_index, column_index);
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(move |table, _event: &MouseUpEvent, _window, cx| {
+                    let delegate = table.delegate_mut();
+                    delegate.selection.set_drag_mode(false);
+                    cx.notify();
+                }),
+            )
             .child(text)
             .into_any_element()
     }
